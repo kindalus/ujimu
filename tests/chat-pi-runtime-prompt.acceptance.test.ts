@@ -440,6 +440,45 @@ A Lei Geral do Trabalho fixa o período normal de trabalho nos termos do Artigo 
     expect(joinDeltas(events)).toBe(answer)
   })
 
+  it('omits the empty code fence left by fenced citation lines', async () => {
+    const answer = '**22 dias úteis por ano** (Artigo 204.º).'
+    const citation = { sourceTitle: 'Lei Geral do Trabalho', sourceFile: 'raw/lgt.md', articleRefs: ['Artigo 204.º'] }
+    const text = `${answer}\n\n\`\`\`json\n${JSON.stringify({ type: 'citations', citations: [citation] })}\n\`\`\`\n`
+    let subscriber: ((event: unknown) => void) | undefined
+    createUjimuPiSessionMock.mockResolvedValue({
+      session: {
+        prompt: vi.fn(async () => {
+          const answerMessage = { role: 'assistant', content: [{ type: 'text', text }], stopReason: 'stop' }
+          subscriber?.({ type: 'message_start', message: { role: 'assistant', content: [] } })
+          subscriber?.({ type: 'message_update', assistantMessageEvent: { type: 'text_start', contentIndex: 0 } })
+          subscriber?.({ type: 'message_update', assistantMessageEvent: { type: 'text_delta', contentIndex: 0, delta: text } })
+          subscriber?.({ type: 'message_update', assistantMessageEvent: { type: 'text_end', contentIndex: 0, content: text } })
+          subscriber?.({ type: 'message_end', message: answerMessage })
+          subscriber?.({ type: 'agent_end', messages: [answerMessage] })
+        }),
+        subscribe: vi.fn((callback: (event: unknown) => void) => {
+          subscriber = callback
+          return () => {
+            subscriber = undefined
+          }
+        }),
+        abort: vi.fn(async () => undefined),
+        dispose: vi.fn()
+      }
+    })
+
+    const { createPiChatRunner } = await import('../server/utils/chat/pi-runner')
+    const run = await createPiChatRunner().run({
+      specialist: specialistRuntimeFixture({ citationsRequired: false }),
+      question: 'Quantos dias de férias tem um trabalhador por ano?',
+      citationEvidence: citationEvidenceFixture()
+    })
+
+    const events = await collectRunnerEvents(run.events!)
+    expect(joinDeltas(events).trim()).toBe(answer)
+    expect(events).toContainEqual({ type: 'citation', citation })
+  })
+
   it('fails without exposing the user prompt when the Pi assistant ends with an error', async () => {
     let subscriber: ((event: unknown) => void) | undefined
     createUjimuPiSessionMock.mockResolvedValue({
