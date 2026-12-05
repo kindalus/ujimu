@@ -294,6 +294,8 @@ class AsyncEventQueue<T> implements AsyncIterable<T> {
   }
 }
 
+const CITATION_FENCE = /^```(?:json)?$/u
+
 function createPiOutputParser(enqueue: (event: ChatRunnerStreamEvent) => void): {
   push(chunk: string): void
   flush(): void
@@ -318,19 +320,59 @@ function createPiOutputParser(enqueue: (event: ChatRunnerStreamEvent) => void): 
     deferredText += text
   }
 
+  // A ``` or ```json fence is held until its content shows whether it only wrapped citation/event lines;
+  // such a fence is dropped with its closing marker instead of reaching the answer empty.
+  let heldFence: { text: string; consumedLines: boolean } | undefined
+  let inCodeBlock = false
+  const handleLine = (line: string, hadTrailingNewline: boolean) => {
+    const raw = hadTrailingNewline ? `${line}\n` : line
+    const isFence = CITATION_FENCE.test(line.trim())
+    if (!heldFence) {
+      if (isFence && !inCodeBlock) {
+        heldFence = { text: raw, consumedLines: false }
+        return
+      }
+      if (line.trim().startsWith('```')) inCodeBlock = !inCodeBlock
+      parsePiOutputLine(line, hadTrailingNewline, enqueue, enqueueText)
+      return
+    }
+    if (isFence) {
+      if (!heldFence.consumedLines) enqueueText('plain', `${heldFence.text}${raw}`)
+      heldFence = undefined
+      return
+    }
+    if (!line.trim()) {
+      heldFence.text += raw
+      return
+    }
+    let emittedText = false
+    parsePiOutputLine(line, hadTrailingNewline, enqueue, (mode, text) => {
+      if (heldFence) {
+        enqueueText('plain', heldFence.text)
+        heldFence = undefined
+        inCodeBlock = true
+      }
+      emittedText = true
+      enqueueText(mode, text)
+    })
+    if (!emittedText && heldFence) heldFence.consumedLines = true
+  }
+
   return {
     push(chunk: string) {
       buffer += chunk
       const lines = buffer.split(/\r?\n/u)
       buffer = lines.pop() ?? ''
       for (const line of lines) {
-        parsePiOutputLine(line, true, enqueue, enqueueText)
+        handleLine(line, true)
       }
     },
     flush() {
       if (buffer.length > 0) {
-        parsePiOutputLine(buffer, false, enqueue, enqueueText)
+        handleLine(buffer, false)
       }
+      if (heldFence && !heldFence.consumedLines) enqueueText('plain', heldFence.text)
+      heldFence = undefined
       if (
         deferredText.trim() &&
         normalizeOutputText(deferredText) !== normalizeOutputText(primaryText)

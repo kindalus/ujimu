@@ -479,6 +479,43 @@ A Lei Geral do Trabalho fixa o período normal de trabalho nos termos do Artigo 
     expect(events).toContainEqual({ type: 'citation', citation })
   })
 
+  it('keeps a real code block closed when citation lines follow it', async () => {
+    const answer = 'Exemplo:\n\n```\nIVA = base × 14%\n```'
+    const citation = { sourceTitle: 'Código do IVA', sourceFile: 'raw/iva.md', articleRefs: ['Artigo 19.º'] }
+    const text = `${answer}\n${JSON.stringify({ type: 'citations', citations: [citation] })}\n`
+    let subscriber: ((event: unknown) => void) | undefined
+    createUjimuPiSessionMock.mockResolvedValue({
+      session: {
+        prompt: vi.fn(async () => {
+          const answerMessage = { role: 'assistant', content: [{ type: 'text', text }], stopReason: 'stop' }
+          subscriber?.({ type: 'message_start', message: { role: 'assistant', content: [] } })
+          subscriber?.({ type: 'message_update', assistantMessageEvent: { type: 'text_delta', contentIndex: 0, delta: text } })
+          subscriber?.({ type: 'message_end', message: answerMessage })
+          subscriber?.({ type: 'agent_end', messages: [answerMessage] })
+        }),
+        subscribe: vi.fn((callback: (event: unknown) => void) => {
+          subscriber = callback
+          return () => {
+            subscriber = undefined
+          }
+        }),
+        abort: vi.fn(async () => undefined),
+        dispose: vi.fn()
+      }
+    })
+
+    const { createPiChatRunner } = await import('../server/utils/chat/pi-runner')
+    const run = await createPiChatRunner().run({
+      specialist: specialistRuntimeFixture({ citationsRequired: false }),
+      question: 'Como se calcula o IVA?',
+      citationEvidence: citationEvidenceFixture()
+    })
+
+    const events = await collectRunnerEvents(run.events!)
+    expect(joinDeltas(events).trim()).toBe(answer)
+    expect(events).toContainEqual({ type: 'citation', citation })
+  })
+
   it('fails without exposing the user prompt when the Pi assistant ends with an error', async () => {
     let subscriber: ((event: unknown) => void) | undefined
     createUjimuPiSessionMock.mockResolvedValue({
