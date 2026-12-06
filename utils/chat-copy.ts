@@ -4,9 +4,21 @@ export interface ClipboardCitation {
   articleRefs: string[]
 }
 
+export interface ClipboardDeadlineItem {
+  label: string
+  deadline: string
+  articleRef: string
+}
+
+export interface ClipboardAnswerComponent {
+  kind: 'clarification' | 'deadlines'
+  items?: ClipboardDeadlineItem[]
+}
+
 export interface ClipboardAssistantResponse {
   text: string
   citations: ClipboardCitation[]
+  components?: ClipboardAnswerComponent[]
 }
 
 export interface ClipboardWriter {
@@ -15,15 +27,18 @@ export interface ClipboardWriter {
 
 export function formatAssistantResponseForClipboard(response: ClipboardAssistantResponse): string {
   const answer = response.text.trim()
+  const deadlines = (response.components ?? [])
+    .flatMap((component) => component.kind === 'deadlines' ? component.items ?? [] : [])
+    .map((item) => `- ${item.label}: ${item.deadline} (${item.articleRef})`)
   const citations = response.citations
     .map(formatCitationForClipboard)
     .filter((citation) => citation.length > 0)
 
-  if (citations.length === 0) {
-    return answer
-  }
-
-  return [answer, '', 'Fontes:', ...citations].join('\n')
+  return [
+    answer,
+    ...(deadlines.length > 0 ? ['', 'Prazos:', ...deadlines] : []),
+    ...(citations.length > 0 ? ['', 'Fontes:', ...citations] : [])
+  ].join('\n')
 }
 
 export async function copyTextToClipboard(

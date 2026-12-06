@@ -88,6 +88,7 @@ interface HistoryMessagePayload {
   role: 'user' | 'assistant'
   content: string
   citations: ChatCitation[]
+  components?: ChatAnswerComponent[]
   grounded?: boolean
 }
 
@@ -109,11 +110,16 @@ interface ChatCitation {
   articleRefs: string[]
 }
 
+type ChatAnswerComponent =
+  | { kind: 'clarification'; question: string; options: string[] }
+  | { kind: 'deadlines'; title: string; items: Array<{ label: string; deadline: string; articleRef: string }> }
+
 type ChatStreamEvent =
   | { type: 'status'; message: string }
   | { type: 'heartbeat' }
   | { type: 'delta'; text: string }
   | { type: 'citation'; citation: ChatCitation }
+  | { type: 'component'; component: ChatAnswerComponent }
   | { type: 'metrics'; totalTokens?: number }
   | { type: 'conversation'; conversationId: string }
   | {
@@ -132,6 +138,7 @@ interface ChatMessage {
   role: 'user' | 'assistant'
   text: string
   citations: ChatCitation[]
+  components: ChatAnswerComponent[]
   grounded?: boolean
   historyMessageId?: string
   responseMetrics?: ChatResponseMetrics
@@ -408,6 +415,7 @@ async function openConversation(conversationId: string): Promise<boolean> {
       role: message.role,
       text: message.content,
       citations: message.citations,
+      components: message.components ?? [],
       grounded: message.grounded,
       status: 'done'
     }))
@@ -491,7 +499,8 @@ async function copyAssistantResponse(message: ChatUiMessage): Promise<void> {
   try {
     await copyTextToClipboard(formatAssistantResponseForClipboard({
       text: message.text,
-      citations: message.citations
+      citations: message.citations,
+      components: message.components
     }))
     copiedMessageId.value = message.id
   } catch {
@@ -628,6 +637,17 @@ function closeSpecialistSelectorOnOutsideClick(event: MouseEvent): void {
   }
 }
 
+// Only the latest answer offers clickable options, and never while a response or an edit is in progress.
+function canAskClarification(message: ChatMessage): boolean {
+  return message.id === latestCompletedAssistantMessageId.value && canWriteQuestion.value && !isStreaming.value && !editingMessageId.value
+}
+
+function askClarification(message: ChatMessage, option: string): void {
+  if (!canAskClarification(message)) return
+  quotaError.value = ''
+  void startQuestion(option)
+}
+
 function submitQuestion(): void {
   const text = question.value.trim()
   if (!canSubmitQuestion.value || !text) return
@@ -679,6 +699,7 @@ async function startQuestion(
     role: 'user',
     text,
     citations: [],
+    components: [],
     status: 'done'
   })
   const assistantMessage = reactive<ChatMessage>({
@@ -686,6 +707,7 @@ async function startQuestion(
     role: 'assistant',
     text: '',
     citations: [],
+    components: [],
     status: 'streaming',
     statusMessage: 'A consultar as fontes desta especialidade…'
   })
@@ -881,6 +903,11 @@ function handleChatEventLine(
     return
   }
 
+  if (event.type === 'component') {
+    assistantMessage.components.push(event.component)
+    return
+  }
+
   if (event.type === 'metrics') {
     const totalTokens = normalizeTotalTokens(event.totalTokens)
     if (totalTokens) {
@@ -932,7 +959,7 @@ function parseChatEvent(line: string): ChatStreamEvent | undefined {
 
   try {
     const parsed = JSON.parse(line) as ChatStreamEvent
-    if (['status', 'heartbeat', 'delta', 'citation', 'metrics', 'conversation', 'history', 'done', 'error'].includes(parsed.type)) {
+    if (['status', 'heartbeat', 'delta', 'citation', 'component', 'metrics', 'conversation', 'history', 'done', 'error'].includes(parsed.type)) {
       return parsed
     }
   } catch {
@@ -1100,6 +1127,34 @@ function createId(prefix: string): string {
                 <div class="ai-text" :class="{ 'ai-text--streaming': item.message.status === 'streaming' }">
                   <div class="assistant-markdown" v-html="renderAssistantMessageHtml(item.message)" />
                   <span v-if="item.message.status === 'streaming'" class="caret" />
+                </div>
+                <div v-if="item.message.role === 'assistant' && item.message.components.length > 0" class="answer-components">
+                  <template v-for="component in item.message.components" :key="`${item.message.id}-${component.kind}`">
+                    <div v-if="component.kind === 'clarification'" class="clarification" role="group" aria-label="Opções de clarificação">
+                      <p class="clarification-question">{{ component.question }}</p>
+                      <div class="clarification-options">
+                        <button
+                          v-for="(option, optionIndex) in component.options"
+                          :key="optionIndex"
+                          class="clarification-option"
+                          type="button"
+                          :disabled="!canAskClarification(item.message)"
+                          @click="askClarification(item.message, option)"
+                        >
+                          {{ option }}
+                        </button>
+                      </div>
+                    </div>
+                    <div v-else class="sources deadlines" aria-label="Prazos">
+                      <span class="sources-label">Prazos · {{ component.title }}</span>
+                      <div v-for="(deadline, deadlineIndex) in component.items" :key="deadlineIndex" class="source-row source-row--plain deadline-row">
+                        <span class="source-meta">
+                          <span class="source-name">{{ deadline.label }}: {{ deadline.deadline }}</span>
+                          <span class="source-ref">{{ deadline.articleRef }}</span>
+                        </span>
+                      </div>
+                    </div>
+                  </template>
                 </div>
                 <div v-if="item.message.role === 'assistant' && item.message.citations.length > 0" class="sources citations" aria-label="Fontes">
                   <span class="sources-label">Fontes</span>

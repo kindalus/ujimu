@@ -19,6 +19,7 @@ import {
   updateConversationPiEntryMappings,
   type ConversationTitleRunner
 } from '../history/repository'
+import { normalizeAnswerComponent, type ChatAnswerComponent } from './answer-components'
 import { normalizeChatCitation } from './citations'
 import { getCitationEvidence } from './context'
 import { createDefaultChatRunner, isPiChatEnabled } from './pi-runner'
@@ -75,6 +76,8 @@ export interface ChatAnalyticsOptions {
 export interface CreateChatEventStreamOptions extends SpecialistPathOptions {
   runner?: ChatEngineRunner
   piChatEnabled?: boolean
+  /** Overrides UJIMU_ANSWER_COMPONENTS_ENABLED. */
+  answerComponentsEnabled?: boolean
   quota?: ChatQuotaOptions
   history?: ChatHistoryOptions
   analytics?: ChatAnalyticsOptions
@@ -214,6 +217,7 @@ export async function createChatEventStreamForSpecialist(
     await chatSession?.beginTurn()
 
     const runner = options.runner ?? createDefaultChatRunner(piChatEnabled)
+    const answerComponents = options.answerComponentsEnabled ?? process.env.UJIMU_ANSWER_COMPONENTS_ENABLED === 'true'
     const runnerInput = {
       specialist,
       question: input.question,
@@ -223,7 +227,8 @@ export async function createChatEventStreamForSpecialist(
       ...(wikiExcerpts ? { wikiExcerpts } : {}),
       ...(blockedWikiPaths.length > 0 ? { blockedWikiPaths } : {}),
       ...(conversationContext && conversationContext.length > 0 ? { conversationContext } : {}),
-      ...(chatSession ? { piSessionManager: chatSession.manager } : {})
+      ...(chatSession ? { piSessionManager: chatSession.manager } : {}),
+      ...(answerComponents ? { answerComponents } : {})
     }
 
     return streamChatWithRunner({
@@ -394,6 +399,7 @@ function streamChatWithRunner(input: {
       if (result.events) {
         yield* streamRunnerEventResult({
           events: result.events,
+          answerComponents: input.runnerInput.answerComponents,
           history: input.history,
           chatSession: input.chatSession,
           analytics: input.analytics
@@ -449,6 +455,7 @@ interface StreamAnalyticsPersistence {
 
 async function* streamRunnerEventResult(input: {
   events: AsyncIterable<ChatRunnerStreamEvent>
+  answerComponents?: boolean
   history?: StreamHistoryPersistence
   chatSession?: ChatSessionTurn
   analytics?: StreamAnalyticsPersistence
@@ -456,6 +463,7 @@ async function* streamRunnerEventResult(input: {
   let answer = ''
   const receivedCitations: ChatCitation[] = []
   let citations: ChatCitation[] = []
+  const receivedComponents: ChatAnswerComponent[] = []
   let sawDone = false
   let grounded = false
   let analyticsOutcome: ChatAnswerOutcome | undefined
@@ -493,6 +501,11 @@ async function* streamRunnerEventResult(input: {
         continue
       }
 
+      if (event.type === 'component') {
+        if (input.answerComponents) receivedComponents.push(event.component)
+        continue
+      }
+
       sawDone = true
       grounded = event.grounded
       analyticsOutcome = event.outcome ?? (event.grounded ? 'answered' : undefined)
@@ -513,6 +526,7 @@ async function* streamRunnerEventResult(input: {
       answer,
       grounded,
       citations: grounded ? citations : [],
+      components: selectAnswerComponents(receivedComponents, { grounded, cited: citations.length > 0 }),
       ...(totalTokens ? { totalTokens } : {}),
       history: input.history,
       chatSession: input.chatSession,
@@ -602,10 +616,23 @@ async function* streamRunnerResult(input: {
   }
 }
 
+// First valid component of each kind; deadlines state facts, so they need a grounded, cited answer.
+function selectAnswerComponents(received: ChatAnswerComponent[], answer: { grounded: boolean; cited: boolean }): ChatAnswerComponent[] {
+  const selected = new Map<ChatAnswerComponent['kind'], ChatAnswerComponent>()
+  for (const candidate of received) {
+    const component = normalizeAnswerComponent(candidate)
+    if (!component || selected.has(component.kind)) continue
+    if (component.kind === 'deadlines' && !(answer.grounded && answer.cited)) continue
+    selected.set(component.kind, component)
+  }
+  return [...selected.values()]
+}
+
 async function* completeStreamResult(input: {
   answer: string
   grounded: boolean
   citations: ChatCitation[]
+  components?: ChatAnswerComponent[]
   totalTokens?: number
   history?: StreamHistoryPersistence
   chatSession?: ChatSessionTurn
@@ -617,6 +644,9 @@ async function* completeStreamResult(input: {
 }): AsyncIterable<ChatStreamEvent> {
   for (const citation of input.citations) {
     yield { type: 'citation', citation }
+  }
+  for (const component of input.components ?? []) {
+    yield { type: 'component', component }
   }
 
   let persisted: Awaited<ReturnType<typeof persistCompletedHistoryTurn>> | undefined
@@ -640,6 +670,7 @@ async function* completeStreamResult(input: {
       answer: input.answer,
       grounded: input.grounded,
       citations: input.citations,
+      ...(input.components?.length ? { components: input.components } : {}),
       ...(input.history.now ? { now: input.history.now } : {}),
       ...(input.history.titleRunner ? { titleRunner: input.history.titleRunner } : {}),
       ...(input.title ? { generatedTitle: input.title } : {}),

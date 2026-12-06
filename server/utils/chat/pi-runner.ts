@@ -1,5 +1,6 @@
 import { normalizeConsultedWikiDocumentPath } from '../pi/file-policy'
 import { createUjimuPiSession } from '../pi/session'
+import { normalizeAnswerComponent } from './answer-components'
 import type { ChatCitation, ChatEngineRunner, ChatRunnerInput, ChatRunnerStreamEvent } from './types'
 import type { WikiExcerpts } from './wiki-excerpts'
 
@@ -64,7 +65,7 @@ async function* runPiChatStream(input: ChatRunnerInput): AsyncIterable<ChatRunne
   const readPathsByToolCall = new Map<string, string>()
   const successfulReadPaths = new Set<string>()
 
-  const parser = createPiOutputParser((event) => {
+  const parser = createPiOutputParser({ answerComponents: input.answerComponents === true }, (event) => {
     if (event.type === 'done') {
       sawTerminalEvent = true
       pendingDoneEvent = event
@@ -177,8 +178,9 @@ async function* runPiChatStream(input: ChatRunnerInput): AsyncIterable<ChatRunne
       parser.flush()
 
       const assistantText = finalAssistantText || rawAssistantText
-      if (!emittedAssistantOutput && assistantText.trim().length > 0) {
-        queue.push({ type: 'delta', text: assistantText })
+      const fallbackText = withoutEventLines(assistantText)
+      if (!emittedAssistantOutput && fallbackText.trim().length > 0) {
+        queue.push({ type: 'delta', text: fallbackText })
         emittedAssistantOutput = true
       }
 
@@ -296,7 +298,7 @@ class AsyncEventQueue<T> implements AsyncIterable<T> {
 
 const CITATION_FENCE = /^```(?:json)?$/u
 
-function createPiOutputParser(enqueue: (event: ChatRunnerStreamEvent) => void): {
+function createPiOutputParser(options: PiOutputOptions, enqueue: (event: ChatRunnerStreamEvent) => void): {
   push(chunk: string): void
   flush(): void
 } {
@@ -333,7 +335,7 @@ function createPiOutputParser(enqueue: (event: ChatRunnerStreamEvent) => void): 
         return
       }
       if (line.trim().startsWith('```')) inCodeBlock = !inCodeBlock
-      parsePiOutputLine(line, hadTrailingNewline, enqueue, enqueueText)
+      parsePiOutputLine(line, hadTrailingNewline, options, enqueue, enqueueText)
       return
     }
     if (isFence) {
@@ -346,7 +348,7 @@ function createPiOutputParser(enqueue: (event: ChatRunnerStreamEvent) => void): 
       return
     }
     let emittedText = false
-    parsePiOutputLine(line, hadTrailingNewline, enqueue, (mode, text) => {
+    parsePiOutputLine(line, hadTrailingNewline, options, enqueue, (mode, text) => {
       if (heldFence) {
         enqueueText('plain', heldFence.text)
         heldFence = undefined
@@ -384,9 +386,23 @@ function createPiOutputParser(enqueue: (event: ChatRunnerStreamEvent) => void): 
   }
 }
 
+interface PiOutputOptions {
+  answerComponents: boolean
+}
+
+// The fallback answer drops the event lines the parser consumed, and any fence they leave empty.
+function withoutEventLines(text: string): string {
+  return text
+    .split(/\r?\n/u)
+    .filter((line) => typeof parseJsonLine(line.trim())?.type !== 'string')
+    .join('\n')
+    .replace(/^```(?:json)?[ \t]*\n```[ \t]*(?:\n|$)/gmu, '')
+}
+
 function parsePiOutputLine(
   line: string,
   hadTrailingNewline: boolean,
+  options: PiOutputOptions,
   enqueue: (event: ChatRunnerStreamEvent) => void,
   enqueueText: (mode: 'plain' | 'structured', text: string) => void
 ): void {
@@ -412,6 +428,14 @@ function parsePiOutputLine(
 
   if (event.type === 'citation' && isCitationLike(event.citation)) {
     enqueue({ type: 'citation', citation: event.citation })
+    return
+  }
+
+  if (event.type === 'component') {
+    if (!options.answerComponents) return
+    const component = normalizeAnswerComponent(event)
+    if (component) enqueue({ type: 'component', component })
+    else console.warn('[ujimu] answer component dropped', { code: 'ANSWER_COMPONENT_INVALID' })
     return
   }
 
@@ -456,6 +480,16 @@ const EXCERPT_WORKFLOW = [
   'When the answer is a list of cases (for example, every situation that requires notice), treat the excerpts as incomplete unless they plainly cover every case, and continue with the standard workflow from wiki/index.md, reading the pages of the excerpts first.'
 ].join(' ')
 
+const ANSWER_COMPONENT_RULES = `
+Answer components: after the answer text and before the citation JSON lines, you may add components that the Ujimu interface renders.
+- Clarification: when the wiki gives different answers depending on a fact the user did not state (for example the contract type, the length of service, the VAT regime or the vehicle type), or when the current context is insufficient and one fact would let you answer. Give one short question and 2 to 4 options; each option is a complete follow-up question in European Portuguese that the user can send as is. Still answer whatever the wiki already supports first.
+- Deadlines: only when the answer states deadlines or obligations supported by the wiki; each item has a short label, the deadline and the legal article.
+Every fact in a component must also appear in the answer text and be supported by the wiki. Omit components when they do not apply; most answers need none. Components never replace the citations.
+Emit each component as one JSON line, on its own line, outside any code fence:
+{"type":"component","component":"clarification","question":"...","options":["...","..."]}
+{"type":"component","component":"deadlines","title":"...","items":[{"label":"...","deadline":"...","articleRef":"Artigo ..."}]}
+`
+
 export function buildChatPrompt(input: ChatRunnerInput): string {
   return `Answer the user question using this specialist workspace.
 
@@ -471,7 +505,7 @@ Finish with exactly one terminal JSON line. Use answered only when the specialis
 {"type":"done","outcome":"answered"}
 {"type":"done","outcome":"insufficient_context"}
 Otherwise answer in plain text; missing or malformed citations will simply be omitted by Ujimu. Missing or malformed title metadata will also be omitted.
-
+${input.answerComponents ? ANSWER_COMPONENT_RULES : ''}
 ${input.wikiExcerpts ? formatWikiExcerpts(input.wikiExcerpts) : formatRetrievalHintBlock(input.retrievalHints)}
 
 Known citation metadata, if useful:

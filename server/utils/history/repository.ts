@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import type { DatabaseSync } from 'node:sqlite'
+import { normalizeAnswerComponent, type ChatAnswerComponent } from '../chat/answer-components'
 import type { ChatCitation } from '../chat/types'
 
 export type HistoryMessageRole = 'user' | 'assistant'
@@ -28,6 +29,7 @@ export interface PersistCompletedHistoryTurnInput {
   answer: string
   grounded: boolean
   citations: ChatCitation[]
+  components?: ChatAnswerComponent[]
   now?: Date
   titleRunner?: ConversationTitleRunner
   generatedTitle?: string
@@ -59,6 +61,7 @@ export interface HistoryMessage {
   grounded?: boolean
   createdAt: string
   citations: ChatCitation[]
+  components?: ChatAnswerComponent[]
 }
 
 export interface HistoryConversation extends ConversationSummary {
@@ -157,6 +160,7 @@ export async function persistCompletedHistoryTurn(
       createdAt: nowIso
     })
     insertCitations(database, assistantMessageId, input.citations)
+    insertComponents(database, assistantMessageId, input.components ?? [])
 
     database
       .prepare('UPDATE conversations SET updated_at = ?, title = ?, title_status = ? WHERE id = ?')
@@ -270,7 +274,7 @@ export function listConversationMessagesForPi(
     }>).map((row) => ({
       id: row.id,
       role: row.role,
-      content: row.content,
+      content: withClarification(database, row),
       ...(row.pi_entry_id ? { piEntryId: row.pi_entry_id } : {})
     }))
 }
@@ -411,7 +415,7 @@ export function buildConversationContext(
     selected.set(row.id, row)
   }
 
-  return rows.filter((row) => selected.has(row.id)).map((row) => ({ ...row }))
+  return rows.filter((row) => selected.has(row.id)).map((row) => ({ ...row, content: withClarification(database, row) }))
 }
 
 export class HistoryRepositoryError extends Error {
@@ -619,8 +623,43 @@ function mapHistoryMessage(database: DatabaseSync, row: ConversationMessageRow):
     content: row.content,
     ...(row.grounded === null ? {} : { grounded: row.grounded === 1 }),
     createdAt: row.created_at,
-    citations: readMessageCitations(database, row.id)
+    citations: readMessageCitations(database, row.id),
+    components: readMessageComponents(database, row.id)
   }
+}
+
+function insertComponents(database: DatabaseSync, messageId: string, components: ChatAnswerComponent[]): void {
+  const insert = database.prepare(`
+    INSERT INTO message_components (id, message_id, kind, payload_json, shown_order)
+    VALUES (?, ?, ?, ?, ?)
+  `)
+  components.forEach((component, index) => {
+    insert.run(randomUUID(), messageId, component.kind, JSON.stringify(component), index)
+  })
+}
+
+// Stored rows are revalidated; a row that no longer parses or validates is skipped.
+function readMessageComponents(database: DatabaseSync, messageId: string): ChatAnswerComponent[] {
+  return (database
+    .prepare('SELECT payload_json FROM message_components WHERE message_id = ? ORDER BY shown_order ASC')
+    .all(messageId) as Array<{ payload_json: string }>)
+    .flatMap((row) => {
+      try {
+        const component = normalizeAnswerComponent(JSON.parse(row.payload_json))
+        return component ? [component] : []
+      } catch {
+        return []
+      }
+    })
+}
+
+// Rebuilt context loses the rendered clarification, so it is appended to the assistant text.
+function withClarification(database: DatabaseSync, row: { id: string; role: HistoryMessageRole; content: string }): string {
+  if (row.role !== 'assistant') return row.content
+  const clarification = readMessageComponents(database, row.id).find((component) => component.kind === 'clarification')
+  return clarification?.kind === 'clarification'
+    ? `${row.content}\n\nClarification offered: ${clarification.question} Options: ${clarification.options.join(' | ')}`
+    : row.content
 }
 
 function readMessageCitations(database: DatabaseSync, messageId: string): ChatCitation[] {
