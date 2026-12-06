@@ -142,11 +142,12 @@ Known non-blocking warnings:
 
 ## Generative answer components
 
-Status: brainstorm approved 2026-12-06; architecture next.
+Status: brainstorm and architecture approved 2026-12-06; slicing next. The feature architecture deck covers the feature design, as in previous features.
 
 Originating decks:
 
 - [`../brainstorm-generative-answer-components.html`](../brainstorm-generative-answer-components.html) — approved 2026-12-06.
+- [`../generative-answer-components-architecture.html`](../generative-answer-components-architecture.html) — approved 2026-12-06.
 
 Context:
 
@@ -171,6 +172,13 @@ User decisions after the experiment, 2026-12-05:
 
 - Use the own JSON-event protocol (A), validated on the server and rendered with Nuxt UI.
 - First delivery is limited to the three chosen components; calculators and OpenUI or any other generative UI dependency are out.
+
+Architecture decisions, 2026-12-06:
+
+- Clarification options appear even when the answer is not grounded; deadlines only with grounded answers.
+- Component rules live in the Pi runner prompt behind `UJIMU_ANSWER_COMPONENTS_ENABLED`; specialist `AGENTS.md` files stay unchanged.
+- "Copy answer" includes deadlines as a list before the sources and leaves clarification options out.
+- The project architecture stays as the baseline.
 
 ## Wiki excerpt context
 
