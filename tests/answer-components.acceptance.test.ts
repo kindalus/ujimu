@@ -68,6 +68,12 @@ describe('answer components acceptance (slice 82)', () => {
       expect(events.some((event) => event.type === 'component')).toBe(false)
     })
 
+    it('S1 keeps a bracketed answer line that is not JSON in the fallback text', async () => {
+      const { events } = await runPi('[Artigo 5](wiki/a.md) diz X.\n')
+
+      expect(joinDeltas(events)).toContain('[Artigo 5](wiki/a.md) diz X.')
+    })
+
     it('S3 adds the component rules and formats to the prompt with answerComponents', async () => {
       const { prompts } = await runPi('Resposta.\n', { answerComponents: true })
 
@@ -134,6 +140,10 @@ describe('answer components acceptance (slice 82)', () => {
 
       expect(events).toContainEqual({ type: 'component', component: clarification })
       expect(joinDeltas(events)).not.toContain('"type"')
+
+      const fenced = await runPi(`\`\`\`json\n${clarificationLine}\n{"type":"done","outcome":"insufficient_context"}\n\`\`\`\n`, { answerComponents: true })
+      expect(fenced.events).toContainEqual({ type: 'component', component: clarification })
+      expect(joinDeltas(fenced.events)).not.toContain('```')
     })
   })
 
@@ -220,15 +230,17 @@ describe('answer components acceptance (slice 82)', () => {
 
       expect(getConversation(database, { userId: 'user-a', conversationId })?.messages[1].components).toEqual([clarification, deadlines])
 
-      const anonymousDatabase = await registeredDatabase(await createFixture())
-      const anonymous = await stream(fixture, eventRunner(groundedEvents([clarification])), { answerComponentsEnabled: true })
+      const storedBefore = componentCount(database)
+      const anonymous = await stream(fixture, eventRunner(groundedEvents([clarification])), {
+        answerComponentsEnabled: true,
+        history: { database, subject: { type: 'anonymous', id: 'anon-a' }, now: BASE_TIME }
+      })
       expect(anonymous).toContainEqual({ type: 'component', component: clarification })
-      expect(componentCount(anonymousDatabase)).toBe(0)
+      expect(componentCount(database)).toBe(storedBefore)
 
       const saved = await persistCompletedHistoryTurn(database, completedTurn({ components: [deadlines] }))
       expect(getConversation(database, { userId: 'user-a', conversationId: saved.conversationId })?.messages[1].components).toEqual([deadlines])
       database.close()
-      anonymousDatabase.close()
     })
 
     it('S12 removes components with edited, regenerated and deleted messages', async () => {

@@ -644,6 +644,7 @@ function canAskClarification(message: ChatMessage): boolean {
 
 function askClarification(message: ChatMessage, option: string): void {
   if (!canAskClarification(message)) return
+  quotaError.value = ''
   void startQuestion(option)
 }
 
@@ -1133,8 +1134,8 @@ function createId(prefix: string): string {
                       <p class="clarification-question">{{ component.question }}</p>
                       <div class="clarification-options">
                         <button
-                          v-for="option in component.options"
-                          :key="option"
+                          v-for="(option, optionIndex) in component.options"
+                          :key="optionIndex"
                           class="clarification-option"
                           type="button"
                           :disabled="!canAskClarification(item.message)"
@@ -1146,7 +1147,7 @@ function createId(prefix: string): string {
                     </div>
                     <div v-else class="sources deadlines" aria-label="Prazos">
                       <span class="sources-label">Prazos · {{ component.title }}</span>
-                      <div v-for="deadline in component.items" :key="`${deadline.label}-${deadline.articleRef}`" class="source-row source-row--plain deadline-row">
+                      <div v-for="(deadline, deadlineIndex) in component.items" :key="deadlineIndex" class="source-row source-row--plain deadline-row">
                         <span class="source-meta">
                           <span class="source-name">{{ deadline.label }}: {{ deadline.deadline }}</span>
                           <span class="source-ref">{{ deadline.articleRef }}</span>

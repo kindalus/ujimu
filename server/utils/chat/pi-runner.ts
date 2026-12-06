@@ -178,7 +178,7 @@ async function* runPiChatStream(input: ChatRunnerInput): AsyncIterable<ChatRunne
       parser.flush()
 
       const assistantText = finalAssistantText || rawAssistantText
-      const fallbackText = withoutJsonLines(assistantText)
+      const fallbackText = withoutEventLines(assistantText)
       if (!emittedAssistantOutput && fallbackText.trim().length > 0) {
         queue.push({ type: 'delta', text: fallbackText })
         emittedAssistantOutput = true
@@ -390,9 +390,13 @@ interface PiOutputOptions {
   answerComponents: boolean
 }
 
-// The parser drops JSON-looking lines; the fallback answer drops them too, so event lines never show as text.
-function withoutJsonLines(text: string): string {
-  return text.split(/\r?\n/u).filter((line) => !/^\s*[\[{]/u.test(line)).join('\n')
+// The fallback answer drops the event lines the parser consumed, and any fence they leave empty.
+function withoutEventLines(text: string): string {
+  return text
+    .split(/\r?\n/u)
+    .filter((line) => typeof parseJsonLine(line.trim())?.type !== 'string')
+    .join('\n')
+    .replace(/^```(?:json)?[ \t]*\n```[ \t]*(?:\n|$)/gmu, '')
 }
 
 function parsePiOutputLine(
