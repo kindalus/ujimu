@@ -381,7 +381,7 @@ async function runPi(text: string, input: Partial<ChatRunnerInput> = {}): Promis
 }
 
 function joinDeltas(events: Array<{ type: string }>): string {
-  return events.map((event) => event.type === 'delta' ? (event as { text: string }).text : '').join('')
+  return events.map((event) => event.type === 'delta' ? (event as unknown as { text: string }).text : '').join('')
 }
 
 function groundedEvents(components: ChatAnswerComponent[]): ChatRunnerStreamEvent[] {

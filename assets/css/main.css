@@ -998,6 +998,43 @@ h6 {
     color: var(--muted);
 }
 
+.answer-components {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+}
+.clarification {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+}
+.clarification-question {
+    font-size: var(--fs-ui);
+    font-weight: 600;
+}
+.clarification-options {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+}
+.clarification-option {
+    border: 1px solid var(--line-strong);
+    border-radius: 999px;
+    padding: 6px 12px;
+    background: var(--surface);
+    color: var(--ink);
+    font-size: var(--fs-ui);
+    text-align: left;
+}
+.clarification-option:hover:not(:disabled) {
+    border-color: var(--yellow);
+}
+.clarification-option:disabled {
+    color: var(--muted);
+    cursor: default;
+    opacity: 0.7;
+}
+
 .nocontext-tag {
     display: inline-flex;
     align-items: center;
