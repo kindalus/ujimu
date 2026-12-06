@@ -1,0 +1,45 @@
+<!DOCTYPE html>
+<html lang="pt-PT">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="icon" href="data:,">
+<title>Slice 83 — Excerto da fonte citada</title>
+<script src="https://cdn.jsdelivr.net/npm/@tailwindcss/browser@4"></script>
+<style>
+@import url("https://fonts.googleapis.com/css2?family=Manrope:wght@400;600;800&family=Space+Grotesk:wght@600;700&display=swap");
+:root{--bg:#090907;--panel:#171711;--text:#faf8ef;--muted:#b7b3a5;--line:#3a382f;--accent:#f7ce1b;--good:#8bd7a5}
+*{box-sizing:border-box}
+body{margin:0;overflow:hidden;background:radial-gradient(circle at 88% 3%,#302b0e 0,transparent 31%),var(--bg);color:var(--text);font-family:Manrope,sans-serif}
+.slide{display:none;width:100vw;height:100vh;padding:8vh 12vw;align-items:center}
+.slide.active{display:flex}
+.frame{width:min(1100px,100%);padding:clamp(30px,5vw,58px);border:1px solid var(--line);border-radius:28px;background:linear-gradient(180deg,#ffffff0d,#ffffff04)}
+h1,h2{margin:0;line-height:.98;letter-spacing:-.045em;font-family:"Space Grotesk",sans-serif}
+h1{font-size:clamp(3rem,7vw,6rem)}
+h2{font-size:clamp(2.2rem,5vw,4rem)}
+p,li{color:var(--muted);font-size:1.08rem;line-height:1.5}
+.lead{max-width:900px;margin:22px 0 0;font-size:1.28rem}
+.k{margin-bottom:14px;color:var(--accent);font-size:.78rem;font-weight:800;letter-spacing:.14em;text-transform:uppercase}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:14px;margin-top:26px}
+.card{padding:18px;border:1px solid var(--line);border-radius:16px;background:var(--panel)}
+.card b{display:block;margin-bottom:6px;color:var(--accent)}
+.card p{margin:0;font-size:.98rem}
+ul{display:grid;gap:10px;margin:24px 0 0;padding-left:1.2rem}
+.good{color:var(--good)}
+code{color:#fff0a0}
+.counter{position:fixed;right:28px;bottom:22px;color:var(--muted);font-size:.8rem}
+.status{position:fixed;left:28px;bottom:22px;color:var(--accent);font-size:.8rem}
+@media(max-width:850px){.slide{padding:5vh 6vw}.grid{grid-template-columns:1fr}.frame{padding:26px}}
+@media print{body{overflow:visible}.slide{display:flex;break-after:page}.counter,.status{display:none}}
+</style>
+</head>
+<body>
+<section class="slide active"><div class="frame"><div class="k">Slice 83 · planeado · transversal</div><h1>Excerto da fonte citada</h1><p class="lead">Clicar num artigo das fontes abre o texto desse artigo, recortado da fonte convertida, com as mesmas regras de acesso da conversa.</p></div></section>
+<section class="slide"><div class="frame"><div class="k">Origem aprovada</div><h2>Contexto vinculativo</h2><div class="grid"><div class="card"><b>Brainstorm</b><p><code>../brainstorm-generative-answer-components.html</code></p></div><div class="card"><b>Arquitectura</b><p><code>../generative-answer-components-architecture.html</code> · excerto da citação, privacidade</p></div><div class="card"><b>Decisão</b><p>Texto da fonte convertida (<code>converted/</code>), não da wiki nem do ficheiro raw</p></div><div class="card"><b>Governação</b><p>Citações não expõem ficheiros restritos; isolamento entre especialidades</p></div></div></div></section>
+<section class="slide"><div class="frame"><div class="k">Âmbito previsto</div><h2>O que entra</h2><ul><li><code>GET /api/specialists/:id/source-excerpt?sourceFile=raw/…&amp;articleRef=…</code>, sem custo de quota.</li><li>Acesso por <code>canUseSpecialist</code>; especialidades de empresa só para os seus membros; sem acesso, 404.</li><li>Só fontes utilizáveis do estado de ingestão; <code>converted/&lt;sourceFile&gt;.md</code> com <code>realpath</code> dentro de <code>converted/</code>.</li><li><code>source-excerpts.ts</code>: do título <code>ARTIGO N.º</code> (com sufixos como <code>69.º-B</code>) até ao título seguinte do mesmo nível ou superior; máximo de 8 000 caracteres.</li><li>UI: cada artigo citado abre o excerto; sem artigo, «Excerto indisponível».</li></ul></div></section>
+<section class="slide"><div class="frame"><div class="k">Sucesso e exclusões</div><h2>Por preparar na 5.x</h2><ul><li>Os artigos citados nas três especialidades de produção abrem o texto certo.</li><li>Caminhos livres, <code>raw/</code>, <code>wiki/</code>, ficheiros fora do manifesto e outras especialidades devolvem 404.</li><li>Os registos levam só códigos, sem caminhos nem texto da fonte.</li><li>Fora: registo de aberturas (slice 84) e pesquisa no texto da fonte.</li></ul></div></section>
+<section class="slide"><div class="frame"><div class="k">Envelope e dependências</div><h2>Previsão</h2><div class="grid"><div class="card"><b>Reutiliza</b><p>Cartões «Fontes», <code>canUseSpecialist</code>, estado de ingestão, <code>isUsableCitationSource</code></p></div><div class="card"><b>Ficheiros</b><p><code>server/api/specialists/[id]/source-excerpt.get.ts</code>, <code>server/utils/chat/source-excerpts.ts</code>, <code>pages/index.vue</code>, testes</p></div><div class="card"><b>Placeholders</b><p>Nenhum</p></div><div class="card"><b>Lane</b><p>Transversal: nova superfície pública de leitura sobre as fontes, com controlo de acesso</p></div></div></div></section>
+<div class="status">planeado</div><div class="counter"><span id="current">1</span> / <span id="total"></span></div>
+<script>const slides=[...document.querySelectorAll('.slide')];let i=0;const total=document.getElementById('total'),current=document.getElementById('current');total.textContent=slides.length;function go(n){slides[i].classList.remove('active');i=Math.max(0,Math.min(n,slides.length-1));slides[i].classList.add('active');current.textContent=i+1}addEventListener('keydown',e=>{if(e.key==='ArrowRight'||e.key===' '){e.preventDefault();go(i+1)}if(e.key==='ArrowLeft')go(i-1)});addEventListener('click',e=>go(i+(e.clientX>innerWidth/2?1:-1)));</script>
+</body>
+</html>

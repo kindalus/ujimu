@@ -138,11 +138,14 @@ Known non-blocking warnings:
 | 78 | [`78-embedding-retrieval-calibration.html`](./78-embedding-retrieval-calibration.html) | `verified` | 2026-09-08 | 200 isolated cases, five-fold pairwise/ranking calibration, reproducible model hash, report, 345 tests, typecheck, and build passed. |
 | 79 | [`79-semantic-retrieval-runtime.html`](./79-semantic-retrieval-runtime.html) | `verified` | 2026-09-08 | Hybrid E5 fallback is active in production at 0.92/0.003; 353 tests, typecheck, build, local model/container smoke, AMD64 warm-up, and a real semantic hint passed. |
 | 80 | [`80-wiki-excerpt-search-prompt.html`](./80-wiki-excerpt-search-prompt.html) | `verified` | 2026-11-10 | Transversal. Node search over the llm-wiki index injects the top six wiki excerpts in place of retrieval hints; S1–S15, typecheck, build and the real-model check (three off-topic questions ended in `insufficient_context`) passed. |
+| 82 | [`82-answer-components-protocol.html`](./82-answer-components-protocol.html) | `planned` | — | Transversal. Clarification and deadline components as validated JSON events behind `UJIMU_ANSWER_COMPONENTS_ENABLED`, persisted in `message_components` and rendered in the chat. |
+| 83 | [`83-citation-source-excerpt.html`](./83-citation-source-excerpt.html) | `planned` | — | Transversal. Cited articles open a bounded excerpt of the converted source under the chat access rules. |
+| 84 | [`84-answer-component-analytics.html`](./84-answer-component-analytics.html) | `planned` | — | Transversal; depends on 82 and 83. Question origin, shown components and excerpt opens feed the admin success measures. |
 | 81 | [`81-automatic-wiki-indexing.html`](./81-automatic-wiki-indexing.html) | `planned` | — | Transversal; depends on 80. `uv` and Python in the container reindex after ingestion, derivation and derived repair. |
 
 ## Generative answer components
 
-Status: brainstorm and architecture approved 2026-12-06; slicing next. The feature architecture deck covers the feature design, as in previous features.
+Status: brainstorm and architecture approved 2026-12-06; slices 82–84 planned. The feature architecture deck covers the feature design, as in previous features.
 
 Originating decks:
 
@@ -179,6 +182,8 @@ Architecture decisions, 2026-12-06:
 - Component rules live in the Pi runner prompt behind `UJIMU_ANSWER_COMPONENTS_ENABLED`; specialist `AGENTS.md` files stay unchanged.
 - "Copy answer" includes deadlines as a list before the sources and leaves clarification options out.
 - The project architecture stays as the baseline.
+
+Plan, 2026-12-06 (proposed): slices 82, 83 and 84, all transversal, run sequentially in that order. Reasons: 82 carries the main risk (model behaviour, shared event protocol, migration) and the clarification click; 83 is independent of 82 but adds a new read surface over sources; 84 measures what 82 and 83 deliver, so it depends on both. Decision, 2026-12-06: the user approved 82 → 83 → 84 and moved slice 81 (automatic wiki indexing) after 84; the table order carries this priority.
 
 ## Wiki excerpt context
 

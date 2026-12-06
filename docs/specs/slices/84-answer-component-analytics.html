@@ -1,0 +1,45 @@
+<!DOCTYPE html>
+<html lang="pt-PT">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="icon" href="data:,">
+<title>Slice 84 — Medidas dos componentes</title>
+<script src="https://cdn.jsdelivr.net/npm/@tailwindcss/browser@4"></script>
+<style>
+@import url("https://fonts.googleapis.com/css2?family=Manrope:wght@400;600;800&family=Space+Grotesk:wght@600;700&display=swap");
+:root{--bg:#090907;--panel:#171711;--text:#faf8ef;--muted:#b7b3a5;--line:#3a382f;--accent:#f7ce1b;--good:#8bd7a5}
+*{box-sizing:border-box}
+body{margin:0;overflow:hidden;background:radial-gradient(circle at 88% 3%,#302b0e 0,transparent 31%),var(--bg);color:var(--text);font-family:Manrope,sans-serif}
+.slide{display:none;width:100vw;height:100vh;padding:8vh 12vw;align-items:center}
+.slide.active{display:flex}
+.frame{width:min(1100px,100%);padding:clamp(30px,5vw,58px);border:1px solid var(--line);border-radius:28px;background:linear-gradient(180deg,#ffffff0d,#ffffff04)}
+h1,h2{margin:0;line-height:.98;letter-spacing:-.045em;font-family:"Space Grotesk",sans-serif}
+h1{font-size:clamp(3rem,7vw,6rem)}
+h2{font-size:clamp(2.2rem,5vw,4rem)}
+p,li{color:var(--muted);font-size:1.08rem;line-height:1.5}
+.lead{max-width:900px;margin:22px 0 0;font-size:1.28rem}
+.k{margin-bottom:14px;color:var(--accent);font-size:.78rem;font-weight:800;letter-spacing:.14em;text-transform:uppercase}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:14px;margin-top:26px}
+.card{padding:18px;border:1px solid var(--line);border-radius:16px;background:var(--panel)}
+.card b{display:block;margin-bottom:6px;color:var(--accent)}
+.card p{margin:0;font-size:.98rem}
+ul{display:grid;gap:10px;margin:24px 0 0;padding-left:1.2rem}
+.good{color:var(--good)}
+code{color:#fff0a0}
+.counter{position:fixed;right:28px;bottom:22px;color:var(--muted);font-size:.8rem}
+.status{position:fixed;left:28px;bottom:22px;color:var(--accent);font-size:.8rem}
+@media(max-width:850px){.slide{padding:5vh 6vw}.grid{grid-template-columns:1fr}.frame{padding:26px}}
+@media print{body{overflow:visible}.slide{display:flex;break-after:page}.counter,.status{display:none}}
+</style>
+</head>
+<body>
+<section class="slide active"><div class="frame"><div class="k">Slice 84 · planeado · transversal</div><h1>Medidas dos componentes</h1><p class="lead">A analytics passa a registar a origem de cada pergunta, os componentes mostrados e as aberturas de excertos, e o admin vê as quatro medidas de sucesso por especialidade.</p></div></section>
+<section class="slide"><div class="frame"><div class="k">Origem aprovada</div><h2>Contexto vinculativo</h2><div class="grid"><div class="card"><b>Brainstorm</b><p><code>../brainstorm-generative-answer-components.html</code> · medidas de sucesso</p></div><div class="card"><b>Arquitectura</b><p><code>../generative-answer-components-architecture.html</code> · medidas</p></div><div class="card"><b>Depende de</b><p>Slices 82 (componentes e clique) e 83 (excerto)</p></div><div class="card"><b>Governação</b><p>A analytics nunca alimenta as respostas; dados de visitantes tratados como sensíveis</p></div></div></div></section>
+<section class="slide"><div class="frame"><div class="k">Âmbito previsto</div><h2>O que entra</h2><ul><li><code>/api/chat</code> aceita <code>origin</code> (<code>typed</code> | <code>clarification</code>); a UI envia <code>clarification</code> no clique.</li><li>Migração: <code>question_analytics_events</code> ganha <code>origin</code> e <code>components</code>; nova tabela <code>source_excerpt_events</code>.</li><li>O endpoint de excerto regista cada abertura.</li><li>Admin: por especialidade, componentes mostrados, cliques em clarificação, becos sem saída resolvidos depois de clarificar, aberturas de excertos.</li></ul></div></section>
+<section class="slide"><div class="frame"><div class="k">Sucesso e exclusões</div><h2>Por preparar na 5.x</h2><ul><li>As quatro medidas aparecem no admin a partir de dados reais de teste.</li><li>Valores de <code>origin</code> fora da lista são rejeitados; a quota mantém-se igual.</li><li>Fora: painéis novos além da página de analytics existente, e exportação.</li></ul></div></section>
+<section class="slide"><div class="frame"><div class="k">Envelope e dependências</div><h2>Previsão</h2><div class="grid"><div class="card"><b>Reutiliza</b><p><code>question_analytics_events</code>, página de analytics do admin, identidade de visitante</p></div><div class="card"><b>Ficheiros</b><p><code>server/utils/chat/request.ts</code>, <code>server/utils/analytics/*</code>, <code>server/utils/db.ts</code>, endpoint de excerto, páginas de admin, <code>pages/index.vue</code>, testes</p></div><div class="card"><b>Placeholders</b><p>Nenhum</p></div><div class="card"><b>Lane</b><p>Transversal: migrações e analytics partilhada</p></div></div></div></section>
+<div class="status">planeado</div><div class="counter"><span id="current">1</span> / <span id="total"></span></div>
+<script>const slides=[...document.querySelectorAll('.slide')];let i=0;const total=document.getElementById('total'),current=document.getElementById('current');total.textContent=slides.length;function go(n){slides[i].classList.remove('active');i=Math.max(0,Math.min(n,slides.length-1));slides[i].classList.add('active');current.textContent=i+1}addEventListener('keydown',e=>{if(e.key==='ArrowRight'||e.key===' '){e.preventDefault();go(i+1)}if(e.key==='ArrowLeft')go(i-1)});addEventListener('click',e=>go(i+(e.clientX>innerWidth/2?1:-1)));</script>
+</body>
+</html>

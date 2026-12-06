@@ -1,0 +1,45 @@
+<!DOCTYPE html>
+<html lang="pt-PT">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="icon" href="data:,">
+<title>Slice 82 — Clarificação e prazos nas respostas</title>
+<script src="https://cdn.jsdelivr.net/npm/@tailwindcss/browser@4"></script>
+<style>
+@import url("https://fonts.googleapis.com/css2?family=Manrope:wght@400;600;800&family=Space+Grotesk:wght@600;700&display=swap");
+:root{--bg:#090907;--panel:#171711;--text:#faf8ef;--muted:#b7b3a5;--line:#3a382f;--accent:#f7ce1b;--good:#8bd7a5}
+*{box-sizing:border-box}
+body{margin:0;overflow:hidden;background:radial-gradient(circle at 88% 3%,#302b0e 0,transparent 31%),var(--bg);color:var(--text);font-family:Manrope,sans-serif}
+.slide{display:none;width:100vw;height:100vh;padding:8vh 12vw;align-items:center}
+.slide.active{display:flex}
+.frame{width:min(1100px,100%);padding:clamp(30px,5vw,58px);border:1px solid var(--line);border-radius:28px;background:linear-gradient(180deg,#ffffff0d,#ffffff04)}
+h1,h2{margin:0;line-height:.98;letter-spacing:-.045em;font-family:"Space Grotesk",sans-serif}
+h1{font-size:clamp(3rem,7vw,6rem)}
+h2{font-size:clamp(2.2rem,5vw,4rem)}
+p,li{color:var(--muted);font-size:1.08rem;line-height:1.5}
+.lead{max-width:900px;margin:22px 0 0;font-size:1.28rem}
+.k{margin-bottom:14px;color:var(--accent);font-size:.78rem;font-weight:800;letter-spacing:.14em;text-transform:uppercase}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:14px;margin-top:26px}
+.card{padding:18px;border:1px solid var(--line);border-radius:16px;background:var(--panel)}
+.card b{display:block;margin-bottom:6px;color:var(--accent)}
+.card p{margin:0;font-size:.98rem}
+ul{display:grid;gap:10px;margin:24px 0 0;padding-left:1.2rem}
+.good{color:var(--good)}
+code{color:#fff0a0}
+.counter{position:fixed;right:28px;bottom:22px;color:var(--muted);font-size:.8rem}
+.status{position:fixed;left:28px;bottom:22px;color:var(--accent);font-size:.8rem}
+@media(max-width:850px){.slide{padding:5vh 6vw}.grid{grid-template-columns:1fr}.frame{padding:26px}}
+@media print{body{overflow:visible}.slide{display:flex;break-after:page}.counter,.status{display:none}}
+</style>
+</head>
+<body>
+<section class="slide active"><div class="frame"><div class="k">Slice 82 · planeado · transversal</div><h1>Clarificação e prazos nas respostas</h1><p class="lead">Com a flag ligada, o especialista pode acabar a resposta com opções de clarificação clicáveis e uma lista de prazos, validadas no servidor, guardadas no histórico e desenhadas com Nuxt UI.</p></div></section>
+<section class="slide"><div class="frame"><div class="k">Origem aprovada</div><h2>Contexto vinculativo</h2><div class="grid"><div class="card"><b>Brainstorm</b><p><code>../brainstorm-generative-answer-components.html</code></p></div><div class="card"><b>Arquitectura</b><p><code>../generative-answer-components-architecture.html</code> · contrato, fluxo, clarificação</p></div><div class="card"><b>Evidência</b><p><code>experiments/generative-answer-components/report.md</code>: versão A, 10/10 componentes válidos</p></div><div class="card"><b>Governação</b><p>Grounding só na wiki, citações no fim, quotas no servidor, texto da UI em português pré-1990</p></div></div></div></section>
+<section class="slide"><div class="frame"><div class="k">Âmbito previsto</div><h2>O que entra</h2><ul><li><code>answer-components.ts</code>: contrato e validação (2–4 opções, 1–12 prazos, limites de tamanho, um componente de cada tipo).</li><li><code>pi-runner.ts</code>: regras e formato da versão A no prompt com <code>UJIMU_ANSWER_COMPONENTS_ENABLED=true</code>; linhas válidas viram eventos <code>component</code>.</li><li><code>engine.ts</code>: componentes emitidos no fim com as citações; clarificação sempre, prazos só com resposta fundamentada.</li><li>Migração e repositório: tabela <code>message_components</code>, lida no histórico e na retoma de conversas.</li><li>UI: clarificação e prazos por baixo do texto; o clique envia a opção como pergunta normal; só as opções da última resposta ficam activas; «Copiar resposta» leva os prazos como lista.</li></ul></div></section>
+<section class="slide"><div class="frame"><div class="k">Sucesso e exclusões</div><h2>Por preparar na 5.x</h2><ul><li>Com a flag desligada, prompt, eventos e respostas ficam iguais aos actuais.</li><li>Componentes inválidos nunca chegam ao browser; o texto nunca é interpretado como HTML.</li><li>O benchmark de 11 perguntas mantém 9/9 e 2/2, e as perguntas ambíguas medem de novo a clarificação.</li><li>Fora: excerto da citação (slice 83), analytics de componentes (slice 84), calculadoras e OpenUI.</li></ul></div></section>
+<section class="slide"><div class="frame"><div class="k">Envelope e dependências</div><h2>Previsão</h2><div class="grid"><div class="card"><b>Reutiliza</b><p>Protocolo NDJSON, caminho das citações, <code>/api/chat</code> com quotas e histórico, sessão Pi persistente</p></div><div class="card"><b>Ficheiros</b><p><code>server/utils/chat/{answer-components,pi-runner,engine,types}.ts</code>, <code>server/utils/db.ts</code>, <code>server/utils/history/repository.ts</code>, <code>pages/index.vue</code>, componentes Vue novos, testes</p></div><div class="card"><b>Placeholders</b><p>Nenhum</p></div><div class="card"><b>Lane</b><p>Transversal: protocolo partilhado, migração e UI do chat</p></div></div></div></section>
+<div class="status">planeado</div><div class="counter"><span id="current">1</span> / <span id="total"></span></div>
+<script>const slides=[...document.querySelectorAll('.slide')];let i=0;const total=document.getElementById('total'),current=document.getElementById('current');total.textContent=slides.length;function go(n){slides[i].classList.remove('active');i=Math.max(0,Math.min(n,slides.length-1));slides[i].classList.add('active');current.textContent=i+1}addEventListener('keydown',e=>{if(e.key==='ArrowRight'||e.key===' '){e.preventDefault();go(i+1)}if(e.key==='ArrowLeft')go(i-1)});addEventListener('click',e=>go(i+(e.clientX>innerWidth/2?1:-1)));</script>
+</body>
+</html>
