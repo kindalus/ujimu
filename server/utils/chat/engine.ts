@@ -19,8 +19,7 @@ import {
   updateConversationPiEntryMappings,
   type ConversationTitleRunner
 } from '../history/repository'
-import { normalizeAnswerComponent } from './answer-components'
-import type { ChatAnswerComponent } from './answer-components'
+import { normalizeAnswerComponent, type ChatAnswerComponent } from './answer-components'
 import { normalizeChatCitation } from './citations'
 import { getCitationEvidence } from './context'
 import { createDefaultChatRunner, isPiChatEnabled } from './pi-runner'
@@ -235,7 +234,6 @@ export async function createChatEventStreamForSpecialist(
     return streamChatWithRunner({
       runner,
       runnerInput,
-      answerComponents,
       history: historyPersistence,
       chatSession,
       analytics: buildAnalyticsPersistence(conversationContext)
@@ -390,7 +388,6 @@ function normalizeTotalTokens(value: number | undefined): number | undefined {
 function streamChatWithRunner(input: {
   runner: ChatEngineRunner
   runnerInput: Parameters<ChatEngineRunner['run']>[0]
-  answerComponents?: boolean
   history?: StreamHistoryPersistence
   chatSession?: ChatSessionTurn
   analytics?: StreamAnalyticsPersistence
@@ -402,7 +399,7 @@ function streamChatWithRunner(input: {
       if (result.events) {
         yield* streamRunnerEventResult({
           events: result.events,
-          answerComponents: input.answerComponents,
+          answerComponents: input.runnerInput.answerComponents,
           history: input.history,
           chatSession: input.chatSession,
           analytics: input.analytics

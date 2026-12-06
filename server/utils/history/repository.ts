@@ -1,7 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import type { DatabaseSync } from 'node:sqlite'
-import { normalizeAnswerComponent } from '../chat/answer-components'
-import type { ChatAnswerComponent } from '../chat/answer-components'
+import { normalizeAnswerComponent, type ChatAnswerComponent } from '../chat/answer-components'
 import type { ChatCitation } from '../chat/types'
 
 export type HistoryMessageRole = 'user' | 'assistant'
