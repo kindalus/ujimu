@@ -138,14 +138,14 @@ Known non-blocking warnings:
 | 78 | [`78-embedding-retrieval-calibration.html`](./78-embedding-retrieval-calibration.html) | `verified` | 2026-09-08 | 200 isolated cases, five-fold pairwise/ranking calibration, reproducible model hash, report, 345 tests, typecheck, and build passed. |
 | 79 | [`79-semantic-retrieval-runtime.html`](./79-semantic-retrieval-runtime.html) | `verified` | 2026-09-08 | Hybrid E5 fallback is active in production at 0.92/0.003; 353 tests, typecheck, build, local model/container smoke, AMD64 warm-up, and a real semantic hint passed. |
 | 80 | [`80-wiki-excerpt-search-prompt.html`](./80-wiki-excerpt-search-prompt.html) | `verified` | 2026-11-10 | Transversal. Node search over the llm-wiki index injects the top six wiki excerpts in place of retrieval hints; S1–S15, typecheck, build and the real-model check (three off-topic questions ended in `insufficient_context`) passed. |
-| 82 | [`82-answer-components-protocol.html`](./82-answer-components-protocol.html) | `planned` | — | Transversal. Clarification and deadline components as validated JSON events behind `UJIMU_ANSWER_COMPONENTS_ENABLED`, persisted in `message_components` and rendered in the chat. |
+| 82 | [`82-answer-components-protocol.html`](./82-answer-components-protocol.html) | `grilled` | — | Transversal. Spec approved 2026-12-06 (SHA-256 `e03ee2c8d65a46d70ee31224e6eee6fb516f0f43a80ab3ae21df576a293ecac5`; only the status label changed afterwards): impact map, independent pre-mortem and S1–S18. Clarification and deadline components as validated JSON events behind `UJIMU_ANSWER_COMPONENTS_ENABLED`. |
 | 83 | [`83-citation-source-excerpt.html`](./83-citation-source-excerpt.html) | `planned` | — | Transversal. Cited articles open a bounded excerpt of the converted source under the chat access rules. |
 | 84 | [`84-answer-component-analytics.html`](./84-answer-component-analytics.html) | `planned` | — | Transversal; depends on 82 and 83. Question origin, shown components and excerpt opens feed the admin success measures. |
 | 81 | [`81-automatic-wiki-indexing.html`](./81-automatic-wiki-indexing.html) | `planned` | — | Transversal; depends on 80. `uv` and Python in the container reindex after ingestion, derivation and derived repair. |
 
 ## Generative answer components
 
-Status: brainstorm and architecture approved 2026-12-06; slices 82–84 planned. The feature architecture deck covers the feature design, as in previous features.
+Status: brainstorm and architecture approved 2026-12-06; slices 82–84 planned; slice 82 spec approved. The feature architecture deck covers the feature design, as in previous features.
 
 Originating decks:
 
