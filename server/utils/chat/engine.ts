@@ -673,6 +673,7 @@ async function* completeStreamResult(input: {
       answer: input.answer,
       grounded: input.grounded,
       citations: input.citations,
+      ...(input.components?.length ? { components: input.components } : {}),
       ...(input.history.now ? { now: input.history.now } : {}),
       ...(input.history.titleRunner ? { titleRunner: input.history.titleRunner } : {}),
       ...(input.title ? { generatedTitle: input.title } : {}),

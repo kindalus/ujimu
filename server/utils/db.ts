@@ -811,6 +811,22 @@ const MIGRATIONS: Migration[] = [
         WHERE verification_id = OLD.id;
       END;
     `
+  },
+  {
+    // Additive: older code ignores the table, so rolling back the image needs no down migration.
+    version: '0025_message_components',
+    sql: `
+      CREATE TABLE IF NOT EXISTS message_components (
+        id TEXT PRIMARY KEY,
+        message_id TEXT NOT NULL REFERENCES conversation_messages(id) ON DELETE CASCADE,
+        kind TEXT NOT NULL CHECK (kind IN ('clarification', 'deadlines')),
+        payload_json TEXT NOT NULL,
+        shown_order INTEGER NOT NULL
+      );
+
+      CREATE INDEX IF NOT EXISTS idx_message_components_message_order
+        ON message_components (message_id, shown_order);
+    `
   }
 ]
 
