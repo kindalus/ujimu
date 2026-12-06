@@ -140,6 +140,38 @@ Known non-blocking warnings:
 | 80 | [`80-wiki-excerpt-search-prompt.html`](./80-wiki-excerpt-search-prompt.html) | `verified` | 2026-11-10 | Transversal. Node search over the llm-wiki index injects the top six wiki excerpts in place of retrieval hints; S1–S15, typecheck, build and the real-model check (three off-topic questions ended in `insufficient_context`) passed. |
 | 81 | [`81-automatic-wiki-indexing.html`](./81-automatic-wiki-indexing.html) | `planned` | — | Transversal; depends on 80. `uv` and Python in the container reindex after ingestion, derivation and derived repair. |
 
+## Generative answer components
+
+Status: brainstorm approved 2026-12-06; architecture next.
+
+Originating decks:
+
+- [`../brainstorm-generative-answer-components.html`](../brainstorm-generative-answer-components.html) — approved 2026-12-06.
+
+Context:
+
+- The user asked how OpenUI (`thesysdev/openui`) could serve Ujimu, then accepted a spike behind a flag with markdown fallback.
+- Source cards and GFM tables already exist, so the open question is interactive answer components.
+- The empty ```` ```json ```` fence after fenced citation lines was fixed as a separate bug (`bec6a55`, `2d18299`).
+
+User decisions, 2026-12-05:
+
+- First components: clarification options, deadlines and obligations, and citations that open the article excerpt.
+- Calculators are deferred; when added, formulas are reviewed code and the model only picks the calculator and fills values.
+- A clarification click sends the option as the next question and counts as a request.
+- Citation excerpts come from the converted source under the conversation's access rules.
+- Success: no benchmark regression, fewer dead ends after clarification, component usage in analytics, at least 95% valid components.
+- An experiment comparing the own JSON-event protocol (A) with OpenUI (B) runs before the architecture.
+
+Evidence:
+
+- [`../../../experiments/generative-answer-components/report.md`](../../../experiments/generative-answer-components/report.md) — 45 answers on an isolated copy: both formats kept 9/9 grounded and 2/2 refusals with all components valid; A followed the usage rules more closely and needs no dependency. Recommendation: A.
+
+User decisions after the experiment, 2026-12-05:
+
+- Use the own JSON-event protocol (A), validated on the server and rendered with Nuxt UI.
+- First delivery is limited to the three chosen components; calculators and OpenUI or any other generative UI dependency are out.
+
 ## Wiki excerpt context
 
 Status: brainstorm, architecture and slice 80 spec approved 2026-11-09; slice 80 `verified` 2026-11-10 (base `2e689c0`); slice 81 `planned`.
