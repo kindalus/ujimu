@@ -62,6 +62,7 @@ Configure these outside source control:
 - `UJIMU_PI_INGESTION_THINKING_LEVEL` — optional reasoning override for ingestion, answer judgement, attribution, and derived repair; accepts `off`, `minimal`, `low`, `medium`, `high`, `xhigh`, or `max`. Missing or empty input preserves `defaultThinkingLevel` from `<UJIMU_CONFIG_DIR>/settings.json`; invalid input aborts session creation. The Pi SDK may clamp a valid level to the selected model's capabilities.
 - `UJIMU_PI_CHAT_ENABLED` — set to `true` only where user consultations may call the Pi chat runner.
 - `UJIMU_SEMANTIC_RETRIEVAL_ENABLED` — defaults to `false`; set to `true` only after the verified E5 model cache has been provisioned under `<UJIMU_DATA_DIR>/models/transformers`.
+- `UJIMU_ANSWER_COMPONENTS_ENABLED` — defaults to `false`; `true` adds clarification options and deadline lists to chat answers. Components are validated on the server and stored with the answer in `message_components`; stored components keep showing in history when the flag is turned off.
 - `UJIMU_PI_CONVERSION_MAX_MARKDOWN_BYTES` — legacy/manual conversion endpoint maximum validated Markdown size; defaults to `1048576`.
 - `UJIMU_PI_PIPELINE_STALE_PROCESSING_MINUTES` — retry age for stale conversion/ingestion processing records; defaults to `30`.
 
