@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import type { DatabaseSync } from 'node:sqlite'
+import type { ChatAnswerComponent } from '../chat/answer-components'
 import type { ChatCitation } from '../chat/types'
 
 export type HistoryMessageRole = 'user' | 'assistant'
@@ -28,6 +29,7 @@ export interface PersistCompletedHistoryTurnInput {
   answer: string
   grounded: boolean
   citations: ChatCitation[]
+  components?: ChatAnswerComponent[]
   now?: Date
   titleRunner?: ConversationTitleRunner
   generatedTitle?: string
@@ -59,6 +61,7 @@ export interface HistoryMessage {
   grounded?: boolean
   createdAt: string
   citations: ChatCitation[]
+  components?: ChatAnswerComponent[]
 }
 
 export interface HistoryConversation extends ConversationSummary {

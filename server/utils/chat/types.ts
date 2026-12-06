@@ -1,5 +1,6 @@
 import type { SpecialistRuntime } from '../specialists/schema'
 import type { RetrievalHints } from './retrieval-cache'
+import type { ChatAnswerComponent } from './answer-components'
 import type { WikiExcerpts } from './wiki-excerpts'
 
 export interface ChatCitation {
@@ -34,6 +35,7 @@ export type ChatStreamEvent =
   | { type: 'heartbeat' }
   | { type: 'delta'; text: string }
   | { type: 'citation'; citation: ChatCitation }
+  | { type: 'component'; component: ChatAnswerComponent }
   | ChatMetricsEvent
   | ChatConversationEvent
   | ChatHistoryEvent
@@ -45,6 +47,7 @@ export type ChatRunnerStreamEvent =
   | { type: 'heartbeat' }
   | { type: 'delta'; text: string }
   | { type: 'citation'; citation: ChatCitation }
+  | { type: 'component'; component: ChatAnswerComponent }
   | { type: 'title'; title: string }
   | ChatMetricsEvent
   | {
@@ -71,6 +74,8 @@ export interface ChatRunnerInput {
   wikiExcerpts?: WikiExcerpts
   blockedWikiPaths?: string[]
   conversationContext?: ChatConversationContextMessage[]
+  /** Ask the model for answer components (UJIMU_ANSWER_COMPONENTS_ENABLED). */
+  answerComponents?: boolean
   piSessionManager?: any
 }
 

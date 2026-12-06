@@ -4,9 +4,21 @@ export interface ClipboardCitation {
   articleRefs: string[]
 }
 
+export interface ClipboardDeadlineItem {
+  label: string
+  deadline: string
+  articleRef: string
+}
+
+export interface ClipboardAnswerComponent {
+  kind: 'clarification' | 'deadlines'
+  items?: ClipboardDeadlineItem[]
+}
+
 export interface ClipboardAssistantResponse {
   text: string
   citations: ClipboardCitation[]
+  components?: ClipboardAnswerComponent[]
 }
 
 export interface ClipboardWriter {

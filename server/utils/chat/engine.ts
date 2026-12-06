@@ -75,6 +75,8 @@ export interface ChatAnalyticsOptions {
 export interface CreateChatEventStreamOptions extends SpecialistPathOptions {
   runner?: ChatEngineRunner
   piChatEnabled?: boolean
+  /** Overrides UJIMU_ANSWER_COMPONENTS_ENABLED. */
+  answerComponentsEnabled?: boolean
   quota?: ChatQuotaOptions
   history?: ChatHistoryOptions
   analytics?: ChatAnalyticsOptions
@@ -490,6 +492,10 @@ async function* streamRunnerEventResult(input: {
 
       if (event.type === 'title') {
         title = event.title
+        continue
+      }
+
+      if (event.type === 'component') {
         continue
       }
 
