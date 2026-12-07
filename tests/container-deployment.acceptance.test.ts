@@ -11,6 +11,7 @@ describe('Podman container deployment acceptance', () => {
     expect(dockerfile).toContain('FROM node:26-trixie-slim AS build')
     expect(dockerfile).toContain('FROM node:26-trixie-slim AS runtime')
     expect(dockerfile).toContain('npm ci')
+    expect(dockerfile).toMatch(/ONNXRUNTIME_NODE_INSTALL=skip[\s\S]*RUN npm ci/)
     expect(dockerfile).toContain('npm run build')
     expect(dockerfile).not.toContain('@google/gemini-cli')
     expect(dockerfile).toContain('ca-certificates')
