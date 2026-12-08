@@ -1,17 +1,22 @@
 #!/usr/bin/env bash
 # Smoke test of the wiki indexer inside the real image, without network.
 # Usage: scripts/container/smoke-wiki-index.sh <image> <model-dir>
-#   <model-dir> is the host folder holding onnx/model_int8.onnx and tokenizer.json (read-only).
+#   <model-dir> is a host folder holding onnx/model_int8.onnx and tokenizer.json. It is copied first:
+#   the copy is what gets mounted (with a relabel), so the live model volume is never relabelled.
 set -euo pipefail
 
 IMAGE="${1:?usage: smoke-wiki-index.sh <image> <model-dir>}"
 MODEL_DIR="${2:?usage: smoke-wiki-index.sh <image> <model-dir>}"
 PODMAN="${PODMAN:-podman}"
 
+COPY_DIR="$(mktemp -d)"
+trap 'rm -rf "$COPY_DIR"' EXIT
+cp -R "${MODEL_DIR}/." "$COPY_DIR/"
+
 "$PODMAN" run --rm --network none \
   -e LLM_WIKI_BATCH_SIZE=4 \
   -e LLM_WIKI_OFFLINE=1 \
-  -v "${MODEL_DIR}:/model:ro,Z" \
+  -v "${COPY_DIR}:/model:ro,Z" \
   --entrypoint /bin/sh \
   "$IMAGE" -c '
 set -eu
@@ -19,7 +24,7 @@ PY=/opt/llm-wiki-index/bin/python
 SCRIPT=/app/config/pi/skills/llm-wiki/scripts/wiki_index.py
 ROOT=$(mktemp -d)
 mkdir -p "$ROOT/wiki/articles" "$ROOT/db"
-printf "# Artigo sintetico\n\n## Texto\n\nTexto sintetico para o teste.\n" > "$ROOT/wiki/articles/art-1.md"
+printf "# Artigo sintetico\n\n## Texto\n\nTexto sintetico para o teste de fumo do indice da wiki, sem rede.\n\n## Outro\n\nSegundo paragrafo sintetico com mais de quarenta caracteres.\n" > "$ROOT/wiki/articles/art-1.md"
 "$PY" -V | grep -E "^Python 3\.13\."
 "$PY" -I "$SCRIPT" index --root "$ROOT" --model-dir /model --offline
 "$PY" -I "$SCRIPT" status --root "$ROOT" --json | grep -q current

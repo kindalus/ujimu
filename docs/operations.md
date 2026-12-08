@@ -113,7 +113,8 @@ Runbook (container):
 - Emergency stop: set `UJIMU_WIKI_INDEX_ENABLED=false` and recreate. To kill a run now, get the Python pid with `podman top ujimu-prod pid args` and run `podman exec ujimu-prod sh -c 'kill -9 -<pid>'`; the result is `WIKI_INDEX_KILLED`.
 - After a `rss_limit` kill: set `UJIMU_WIKI_INDEX_BATCH_SIZE=2` in `prod.env` and recreate.
 - Manual runs always pass the batch size, because the skill defaults to 32: `podman exec ujimu-prod env LLM_WIKI_BATCH_SIZE=4 LLM_WIKI_OFFLINE=1 /opt/llm-wiki-index/bin/python -I /app/config/pi/skills/llm-wiki/scripts/wiki_index.py index --root <root> --model-dir <modelDir>`.
-- Smoke test of a built image, without network: `scripts/container/smoke-wiki-index.sh <image> <model-dir>`.
+- A kill during the final commit (timeout, `rss_limit`, cancel or emergency stop) can leave a hot rollback journal (`wiki-index.sqlite-journal`) that the read-only readers cannot clear. Excerpts then fail and the admin card shows the index as out of date until the next run, which recovers it: use «Reindexar wiki».
+- Smoke test of a built image, without network: `scripts/container/smoke-wiki-index.sh <image> <model-dir>`. The model folder is copied first, so pass a copy or the live folder; the live volume is never relabelled.
 
 The image installs the venv in a separate build stage from `config/llm-wiki-index/requirements.txt` (hashes, `onnxruntime==1.24.3`, Python 3.13); `uv` exists only in that stage. The skill is pinned by the full commit SHA in `config/pi/llm-wiki.ref`, and `scripts/check-llm-wiki-index.mjs` fails the build when the skill's index constants or batch handling no longer match what the server reads.
 
