@@ -29,8 +29,11 @@ const UNIFORM_404 = 'Source excerpt not found'
 const MAX_BYTES = 16 * 1024 * 1024
 const NBSP = ' '
 
-afterEach(() => {
+const tempDirs: string[] = []
+
+afterEach(async () => {
   vi.restoreAllMocks()
+  await Promise.all(tempDirs.splice(0).map((directory) => rm(directory, { recursive: true, force: true })))
 })
 
 // ---------------------------------------------------------------------------
@@ -221,6 +224,8 @@ describe('S1-S3 · parseArticleRef', () => {
     ]) {
       expect(parseArticleRef(text), text).toMatchObject({ key: '1', target: 'none' })
     }
+    expect(parseArticleRef('Artigo 69.º-B')).toEqual({ key: '69-B', number: 69, suffix: 'B', target: 'none' })
+    expect(parseArticleRef('Artigo 1.º')).toEqual({ key: '1', number: 1, suffix: null, target: 'none' })
     // The spaced suffix form is an epigraph here, not a suffix.
     expect(parseArticleRef('Artigo 12.º - A Comissão')).toMatchObject({ key: '12' })
   })
@@ -240,6 +245,11 @@ describe('S1-S3 · parseArticleRef', () => {
     ]) {
       expect(parseArticleRef(text), text).toBeNull()
     }
+  })
+
+  it('S2 (derivado) · a reference to a specific wording of the article is unsupported', () => {
+    expect(parseArticleRef('Artigo 5.º, na redacção dada pela Lei n.º 3/20')).toBeNull()
+    expect(parseArticleRef('artigo 5.º, na redação da Lei n.º 3/20')).toBeNull()
   })
 
   it('S3 · derives the qualifier target', () => {
@@ -274,6 +284,7 @@ describe('S4-S14, S37, S38 · findArticleExcerpt', () => {
     for (const forbidden of ['ARTIGO 2.º', '<!--', 'raw/secret', '![', '/y.png', '[r]:']) {
       expect(text, forbidden).not.toContain(forbidden)
     }
+    expect(foundText('#### ARTIGO 1.º\n<img src="/z.png" alt="selo">\ncorpo um\n', ref('1'))).not.toContain('<img')
   })
 
   it('S5 · page headers in the middle do not end the article; the next title of same or lower level does', () => {
@@ -339,6 +350,16 @@ describe('S4-S14, S37, S38 · findArticleExcerpt', () => {
       expect(/[\ud800-\udbff](?![\udc00-\udfff])|(?<![\ud800-\udbff])[\udc00-\udfff]/.test(emoji.text)).toBe(false)
     }
 
+    // A hard cut leaves no trailing spaces.
+    const spaced = find(`#### ARTIGO 1.º\n${'B'.repeat(7000)}${' '.repeat(1500)}${'C'.repeat(10)}\n`, ref('1'))
+    expect(spaced).toMatchObject({ status: 'found', truncated: true })
+    expect(spaced.status === 'found' ? spaced.text.endsWith('B') : false).toBe(true)
+
+    // The limit counts the prepared text: comments do not count.
+    const commented = find(`#### ARTIGO 1.º\n${'D'.repeat(5000)}<!-- ${'x'.repeat(6000)} -->${'E'.repeat(2000)}\n`, ref('1'))
+    expect(commented).toMatchObject({ status: 'found', truncated: false })
+    expect(commented.status === 'found' ? commented.text : '').not.toContain('<!--')
+
     const exact = find(`#### ARTIGO 1.º\n${'C'.repeat(7984)}\n\n\n`, ref('1'))
     expect(exact).toMatchObject({ status: 'found', truncated: false })
     expect(exact.status === 'found' ? [...exact.text].length : 0).toBe(8000)
@@ -347,6 +368,7 @@ describe('S4-S14, S37, S38 · findArticleExcerpt', () => {
   it('S10 · handles CRLF, BOM, code fences, indentation and unterminated comments', () => {
     const crlf = `﻿${F.replace(/\n/g, '\r\n')}`
     for (const key of ['1', '2', '5', '10']) {
+      expect(find(crlf, ref(key)).status, key).toBe('found')
       expect(find(crlf, ref(key)), key).toEqual(find(F, ref(key)))
     }
     expect(find('```\n#### ARTIGO 7.º\ncorpo\n```\n', ref('7')).status).toBe('not_found')
@@ -361,9 +383,15 @@ describe('S4-S14, S37, S38 · findArticleExcerpt', () => {
   })
 
   it('S12 · republication: the law part and the Code part are told apart', () => {
-    expect(foundText(R, ref('3', 'law'))).toContain('LEI_A3')
+    const lawThree = foundText(R, ref('3', 'law'))
+    expect(lawThree.startsWith('##### ARTIGO 3.º')).toBe(true)
+    expect(lawThree).toContain('LEI_A3')
+    expect(lawThree).not.toContain('COD_')
     for (const target of ['republished', 'code', 'none'] as const) {
-      expect(foundText(R, ref('3', target)), target).toContain('COD_A3')
+      const codeThree = foundText(R, ref('3', target))
+      expect(codeThree.startsWith('##### ARTIGO 3.º'), target).toBe(true)
+      expect(codeThree, target).toContain('COD_A3')
+      expect(codeThree, target).not.toContain('LEI_')
     }
     expect(find(R, ref('3', 'original')).status).toBe('structure_unknown')
     expect(find(R, ref('1', 'republished')).status).toBe('not_found')
@@ -377,14 +405,40 @@ describe('S4-S14, S37, S38 · findArticleExcerpt', () => {
   })
 
   it('S13 · approval: the law part ends where the Code starts', () => {
-    expect(foundText(A, ref('2'))).toContain('COD_A2')
-    expect(foundText(A, ref('2', 'code'))).toContain('COD_A2')
+    for (const target of ['none', 'code', 'original'] as const) {
+      const code = foundText(A, ref('2', target))
+      expect(code.startsWith('##### ARTIGO 2.º'), target).toBe(true)
+      expect(code, target).toContain('COD_A2')
+      expect(code, target).not.toContain('LEI_')
+    }
     const law = foundText(A, ref('2', 'law'))
     expect(law).toContain('LEI_A2')
     expect(law).not.toContain('CAPÍTULO I')
-    expect(foundText(A, ref('2', 'original'))).toContain('COD_A2')
+    expect(law).not.toContain('COD_')
     expect(find(A, ref('2', 'republished')).status).toBe('structure_unknown')
     expect(foundText(A1, ref('2'))).toContain('COD_A2')
+  })
+
+  it('S13 (derivado) · the part boundary ends the cut of a law article', () => {
+    // Law articles at level 3, the Code starting at a level 4 chapter: only the boundary can end the cut.
+    const boundary = [
+      '## LEI QUE APROVA O CÓDIGO DE TESTE',
+      '### ARTIGO 1.º',
+      'corpo LEI_B1',
+      '### ARTIGO 2.º',
+      'corpo LEI_B2',
+      '#### CAPÍTULO I',
+      '##### ARTIGO 1.º',
+      'corpo COD_B1',
+      '##### ARTIGO 2.º',
+      'corpo COD_B2',
+      ''
+    ].join('\n')
+    const law = foundText(boundary, ref('2', 'law'))
+    expect(law).toContain('LEI_B2')
+    expect(law).not.toContain('CAPÍTULO I')
+    expect(law).not.toContain('COD_B2')
+    expect(foundText(boundary, ref('2', 'code'))).toContain('COD_B2')
   })
 
   it('S14 · repeated articles without a determined structure are structure_unknown', () => {
@@ -437,8 +491,17 @@ describe('S4-S14, S37, S38 · findArticleExcerpt', () => {
 // Endpoint harness
 // ---------------------------------------------------------------------------
 
+interface CapturedError {
+  statusCode: number | undefined
+  statusMessage: string | undefined
+  message: string
+  data: unknown
+}
+
 interface Harness {
   dataDir: string
+  /** Every error h3 handled, as the framework sees it (production adds the message to the body). */
+  errors: CapturedError[]
   fetchApp: (request: Request, env?: Record<string, string | undefined>) => Promise<Response>
 }
 
@@ -461,7 +524,13 @@ async function newHarness(): Promise<Harness> {
   resetSpecialistRegistryForTests()
   resetSourceExcerptCacheForTests()
   const dataDir = await mkdtemp(join(tmpdir(), 'ujimu-source-excerpt-'))
-  const app = createApp()
+  tempDirs.push(dataDir)
+  const errors: CapturedError[] = []
+  const app = createApp({
+    onError: (error) => {
+      errors.push({ statusCode: error.statusCode, statusMessage: error.statusMessage, message: error.message, data: error.data })
+    }
+  })
   const router = createRouter()
   router.get('/api/specialists/:id/source-excerpt', sourceExcerptHandler)
   app.use(router)
@@ -469,6 +538,7 @@ async function newHarness(): Promise<Harness> {
 
   return {
     dataDir,
+    errors,
     fetchApp: (request, env = {}) => withEnv({
       UJIMU_DATA_DIR: dataDir,
       UJIMU_DB_PATH: join(dataDir, 'db', 'ujimu.sqlite'),
@@ -562,12 +632,33 @@ function spyLogs() {
   }
 }
 
-async function expectUniform404(response: Response): Promise<void> {
+// The whole error must be the same for every cause: status, message and no data.
+async function expectUniform404(harness: Harness, response: Response): Promise<string> {
   expect(response.status).toBe(404)
-  const body = await response.json() as Record<string, unknown>
-  expect(body.statusCode).toBe(404)
-  expect(body.statusMessage).toBe(UNIFORM_404)
-  expect(body).not.toHaveProperty('data')
+  const raw = await response.text()
+  const { stack: _stack, url: _url, ...body } = JSON.parse(raw) as Record<string, unknown>
+  expect(body).toEqual({ statusCode: 404, statusMessage: UNIFORM_404 })
+  expect(response.headers.get('content-type')).toContain('application/json')
+  expect(harness.errors.at(-1)).toEqual({
+    statusCode: 404,
+    statusMessage: UNIFORM_404,
+    message: UNIFORM_404,
+    data: undefined
+  })
+  return raw
+}
+
+function expectNoLogs(logs: ReturnType<typeof spyLogs>): void {
+  expect(logs.warn).not.toHaveBeenCalled()
+  expect(logs.error).not.toHaveBeenCalled()
+}
+
+function logCodes(spy: { mock: { calls: unknown[][] } }): string[] {
+  return spy.mock.calls.map((call) => {
+    expect(call).toHaveLength(2)
+    expect(call[0]).toBe(LOG_MESSAGE)
+    return (call[1] as { code: string }).code
+  })
 }
 
 async function openDatabase(dataDir: string): Promise<DatabaseSync> {
@@ -586,7 +677,7 @@ async function seedUser(dataDir: string, userId: string, email: string): Promise
 async function seedCompany(dataDir: string, memberEmail: string): Promise<string> {
   const database = await openDatabase(dataDir)
   const company = createCompany(database, {
-    nif: `5${Math.floor(Math.random() * 1_000_000_000).toString().padStart(9, '0')}`,
+    nif: '500000001',
     name: 'Empresa de Teste',
     phone: '+244923000000',
     address: 'Rua Principal'
@@ -656,6 +747,9 @@ describe('S15-S22 · endpoint: success and security', () => {
     expect(response.headers.get('cache-control')).toBe('private, no-store')
     const raw = await response.text()
     const body = JSON.parse(raw) as { excerpt: Record<string, unknown> }
+    // The 200 body is a frozen contract for slice 84: exactly these fields.
+    expect(Object.keys(body)).toEqual(['excerpt'])
+    expect(Object.keys(body.excerpt).sort()).toEqual(['article', 'articleRef', 'sourceFile', 'sourceTitle', 'text', 'truncated'])
     expect(body.excerpt).toMatchObject({
       sourceTitle: 'Lei Geral do Trabalho',
       sourceFile: 'raw/lgt.original.md',
@@ -667,6 +761,29 @@ describe('S15-S22 · endpoint: success and security', () => {
     expect(raw).not.toContain('converted')
     expect(raw).not.toContain(harness.dataDir)
     expect(raw).not.toContain('raw/secret')
+  })
+
+  it('S15 · sourceTitle is the first citation of the source file, else the source title', async () => {
+    const harness = await newHarness()
+    const specialist = await addSpecialist(harness)
+    await addSource(specialist, {
+      title: 'Título da fonte',
+      citations: [
+        { source_file: 'raw/outra.md', source_title: 'Outra', article_refs: [] },
+        { source_file: `raw/${DEFAULT_RAW}`, source_title: 'Primeira', article_refs: ['Artigo 1.º'] },
+        { source_file: `raw/${DEFAULT_RAW}`, source_title: 'Segunda', article_refs: ['Artigo 2.º'] }
+      ]
+    })
+    await addSource(specialist, {
+      rawPath: 'sem-citacao.original.md',
+      title: 'Título da fonte sem citação',
+      citations: [{ source_file: 'raw/outra.md', source_title: 'Outra', article_refs: [] }]
+    })
+
+    const first = await (await getDefault(harness)).json() as { excerpt: { sourceTitle: string } }
+    expect(first.excerpt.sourceTitle).toBe('Primeira')
+    const fallback = await (await getExcerpt(harness, { sourceFile: 'raw/sem-citacao.original.md', articleRef: 'Artigo 1.º' })).json() as { excerpt: { sourceTitle: string } }
+    expect(fallback.excerpt.sourceTitle).toBe('Título da fonte sem citação')
   })
 
   it('S16 · the requested name is compared after NFC and answered in NFC', async () => {
@@ -685,16 +802,22 @@ describe('S15-S22 · endpoint: success and security', () => {
     expect(body.excerpt.sourceFile).toBe(body.excerpt.sourceFile.normalize('NFC'))
   })
 
-  it('S17 · free paths and traversal attempts are 404 and never reach files outside', async () => {
+  it('S17 · free paths and traversal attempts are the uniform 404, silent, and never reach files outside', async () => {
+    const logs = spyLogs()
     const harness = await newHarness()
     const specialist = await addSpecialist(harness)
     await addSource(specialist)
-    const secret = `#### ARTIGO 1.º\nSENTINELA_FORA\n`
+    const secret = '#### ARTIGO 1.º\nSENTINELA_FORA\n'
+    // Planted both at the literal paths and at the .md-mapped converted targets.
     await mkdir(join(harness.dataDir, 'specialties', 'outside'), { recursive: true })
-    await writeFile(join(harness.dataDir, 'specialties', 'outside', 'secret.md'), secret)
-    await mkdir(join(harness.dataDir, 'outside'), { recursive: true })
-    await writeFile(join(harness.dataDir, 'outside', 'secret.md'), secret)
-    await writeFile(join(harness.dataDir, 'specialties', 'laboral', 'wiki', 'index.md'), secret)
+    for (const name of ['secret.md', 'secret.md.md']) {
+      await writeFile(join(harness.dataDir, 'specialties', 'outside', name), secret)
+      await mkdir(join(harness.dataDir, 'outside'), { recursive: true })
+      await writeFile(join(harness.dataDir, 'outside', name), secret)
+    }
+    await writeFile(join(specialist.paths.wiki, 'index.md'), secret)
+    await writeFile(join(specialist.paths.wiki, 'index.md.md'), secret)
+    await writeFile(join(specialist.paths.ingest, 'state.json.md'), secret)
 
     const attempts = [
       'raw/../ingest/state.json',
@@ -705,24 +828,31 @@ describe('S15-S22 · endpoint: success and security', () => {
     ]
     for (const sourceFile of attempts) {
       const response = await getExcerpt(harness, { sourceFile, articleRef: 'Artigo 1.º' })
-      expect(response.status, sourceFile).toBe(404)
-      expect(await response.text(), sourceFile).not.toContain('SENTINELA_FORA')
+      expect(await expectUniform404(harness, response), sourceFile).not.toContain('SENTINELA_FORA')
     }
 
     const encoded = await harness.fetchApp(new Request(
       'http://local/api/specialists/laboral/source-excerpt?sourceFile=raw%2F..%2F..%2Foutside%2Fsecret.md&articleRef=Artigo%201.%C2%BA'
     ))
-    expect(encoded.status).toBe(404)
-    expect(await encoded.text()).not.toContain('SENTINELA_FORA')
+    expect(await expectUniform404(harness, encoded)).not.toContain('SENTINELA_FORA')
+    // The manifest comes before the path: no containment warning either.
+    expectNoLogs(logs)
   })
 
-  it('S18 · a raw_path that escapes converted/ is 404 with one warning carrying only the code', async () => {
-    for (const rawPath of ['../../outside/secret.md', 'a\u0000b.md']) {
+  it('S18 · a raw_path that escapes converted/ is the uniform 404 with one warning carrying only the code', async () => {
+    // plant: whether a file exists at the escaped target. Rejected lexically, it is not needed.
+    for (const { rawPath, plant } of [
+      { rawPath: '../../outside/secret.md', plant: true },
+      { rawPath: '../../outside/secret.md', plant: false },
+      { rawPath: 'a\u0000b.md', plant: true }
+    ]) {
       const logs = spyLogs()
       const harness = await newHarness()
       const specialist = await addSpecialist(harness)
-      await mkdir(join(harness.dataDir, 'specialties', 'outside'), { recursive: true })
-      await writeFile(join(harness.dataDir, 'specialties', 'outside', 'secret.md.md'), '#### ARTIGO 1.º\nSENTINELA_FORA\n')
+      if (plant) {
+        await mkdir(join(harness.dataDir, 'specialties', 'outside'), { recursive: true })
+        await writeFile(join(harness.dataDir, 'specialties', 'outside', 'secret.md.md'), '#### ARTIGO 1.º\nSENTINELA_FORA\n')
+      }
       await addSource(specialist, {
         rawPath,
         converted: null,
@@ -730,9 +860,8 @@ describe('S15-S22 · endpoint: success and security', () => {
       })
 
       const response = await getExcerpt(harness, { sourceFile: `raw/${rawPath}`, articleRef: 'Artigo 1.º' })
-      expect(response.status, rawPath).toBe(404)
-      expect(await response.text()).not.toContain('SENTINELA_FORA')
-      expect(logs.warn, rawPath).toHaveBeenCalledTimes(1)
+      expect(await expectUniform404(harness, response)).not.toContain('SENTINELA_FORA')
+      expect(logCodes(logs.warn), `${rawPath} ${plant}`).toEqual(['SOURCE_EXCERPT_PATH_OUTSIDE'])
       expect(logs.warn).toHaveBeenCalledWith(LOG_MESSAGE, { code: 'SOURCE_EXCERPT_PATH_OUTSIDE' })
       expect(logs.error).not.toHaveBeenCalled()
       logs.warn.mockRestore()
@@ -740,7 +869,7 @@ describe('S15-S22 · endpoint: success and security', () => {
     }
   })
 
-  it('S18 · a converted directory or file linked outside converted/ is 404 with the path warning', async () => {
+  it('S18 · a converted directory or file linked outside converted/ is the uniform 404 with the path warning', async () => {
     const logs = spyLogs()
     const harness = await newHarness()
     const specialist = await addSpecialist(harness)
@@ -760,10 +889,8 @@ describe('S15-S22 · endpoint: success and security', () => {
     for (const sourceFile of ['raw/sub/x.md', `raw/${DEFAULT_RAW}`]) {
       logs.warn.mockClear()
       const response = await getExcerpt(harness, { sourceFile, articleRef: 'Artigo 1.º' })
-      expect(response.status, sourceFile).toBe(404)
-      expect(await response.text()).not.toContain('SENTINELA_FORA')
-      expect(logs.warn, sourceFile).toHaveBeenCalledTimes(1)
-      expect(logs.warn).toHaveBeenCalledWith(LOG_MESSAGE, { code: 'SOURCE_EXCERPT_PATH_OUTSIDE' })
+      expect(await expectUniform404(harness, response), sourceFile).not.toContain('SENTINELA_FORA')
+      expect(logCodes(logs.warn), sourceFile).toEqual(['SOURCE_EXCERPT_PATH_OUTSIDE'])
     }
     expect(logs.error).not.toHaveBeenCalled()
   })
@@ -784,6 +911,7 @@ describe('S15-S22 · endpoint: success and security', () => {
   })
 
   it('S19 · with the converted file missing the raw file is never a fallback', async () => {
+    const logs = spyLogs()
     const harness = await newHarness()
     const specialist = await addSpecialist(harness)
     await addSource(specialist, { converted: null })
@@ -791,23 +919,26 @@ describe('S15-S22 · endpoint: success and security', () => {
 
     for (const sourceFile of [`raw/${DEFAULT_RAW}`, DEFAULT_RAW, `converted/${DEFAULT_RAW}.md`]) {
       const response = await getExcerpt(harness, { sourceFile, articleRef: 'Artigo 1.º' })
-      expect(response.status, sourceFile).toBe(404)
-      expect(await response.text(), sourceFile).not.toContain('SENTINELA_RAW')
+      expect(await expectUniform404(harness, response), sourceFile).not.toContain('SENTINELA_RAW')
     }
+    expectNoLogs(logs)
   })
 
   it('S20 · wiki pages are never served', async () => {
+    const logs = spyLogs()
     const harness = await newHarness()
     const specialist = await addSpecialist(harness)
     await addSource(specialist)
     await writeFile(join(specialist.paths.wiki, 'lgt.md'), '#### ARTIGO 1.º\nSENTINELA_WIKI\n')
+    await writeFile(join(specialist.paths.wiki, 'lgt.md.md'), '#### ARTIGO 1.º\nSENTINELA_WIKI\n')
 
     const response = await getExcerpt(harness, { sourceFile: 'wiki/lgt.md', articleRef: 'Artigo 1.º' })
-    expect(response.status).toBe(404)
-    expect(await response.text()).not.toContain('SENTINELA_WIKI')
+    expect(await expectUniform404(harness, response)).not.toContain('SENTINELA_WIKI')
+    expectNoLogs(logs)
   })
 
   it('S21 · only sources of the manifest that are usable are served', async () => {
+    const logs = spyLogs()
     const harness = await newHarness()
     const specialist = await addSpecialist(harness)
     await addSource(specialist)
@@ -821,20 +952,22 @@ describe('S15-S22 · endpoint: success and security', () => {
 
     for (const name of ['extra.original.md', 'pendente.original.md', 'semcitacoes.original.md']) {
       const response = await getExcerpt(harness, { sourceFile: `raw/${name}`, articleRef: 'Artigo 1.º' })
-      expect(response.status, name).toBe(404)
-      expect(await response.text(), name).not.toContain('SENTINELA_A1')
+      expect(await expectUniform404(harness, response), name).not.toContain('SENTINELA_A1')
     }
+    expectNoLogs(logs)
   })
 
   it('S22 · a source of one specialist is not served by another', async () => {
+    const logs = spyLogs()
     const harness = await newHarness()
     const laboral = await addSpecialist(harness, 'laboral')
     const iva = await addSpecialist(harness, 'iva')
     await addSource(laboral)
     await addSource(iva, { rawPath: 'civa.original.md', sourceTitle: 'Código do IVA' })
 
-    expect((await getExcerpt(harness, { id: 'laboral', sourceFile: 'raw/civa.original.md', articleRef: 'Artigo 1.º' })).status).toBe(404)
-    expect((await getExcerpt(harness, { id: 'iva', sourceFile: `raw/${DEFAULT_RAW}`, articleRef: 'Artigo 1.º' })).status).toBe(404)
+    await expectUniform404(harness, await getExcerpt(harness, { id: 'laboral', sourceFile: 'raw/civa.original.md', articleRef: 'Artigo 1.º' }))
+    await expectUniform404(harness, await getExcerpt(harness, { id: 'iva', sourceFile: `raw/${DEFAULT_RAW}`, articleRef: 'Artigo 1.º' }))
+    expectNoLogs(logs)
   })
 })
 
@@ -856,9 +989,9 @@ describe('S23-S32, S39 · endpoint: access, failures, limits, logs and cache', (
   it('S23 · a company specialist is closed to anonymous, other users and members without an active company', async () => {
     const { harness } = await companyHarness()
 
-    expect((await getDefault(harness)).status).toBe(404)
-    expect((await getDefault(harness, { headers: sessionHeaders('other-user') })).status).toBe(404)
-    expect((await getDefault(harness, { headers: sessionHeaders('member-user') })).status).toBe(404)
+    await expectUniform404(harness, await getDefault(harness))
+    await expectUniform404(harness, await getDefault(harness, { headers: sessionHeaders('other-user') }))
+    await expectUniform404(harness, await getDefault(harness, { headers: sessionHeaders('member-user') }))
   })
 
   it('S23 · a member with the company active opens the excerpt', async () => {
@@ -878,7 +1011,7 @@ describe('S23-S32, S39 · endpoint: access, failures, limits, logs and cache', (
       headers: sessionHeaders('member-user'),
       env: { UJIMU_COMPANIES_ENABLED: 'false' }
     })
-    expect(response.status).toBe(404)
+    await expectUniform404(harness, response)
   })
 
   it('S24 · a suspended or unknown specialist is 404', async () => {
@@ -886,12 +1019,12 @@ describe('S23-S32, S39 · endpoint: access, failures, limits, logs and cache', (
     const suspended = await addSpecialist(harness, 'laboral', { status: 'suspended' })
     await addSource(suspended)
 
-    expect((await getDefault(harness)).status).toBe(404)
-    expect((await getExcerpt(harness, { id: 'inexistente', sourceFile: `raw/${DEFAULT_RAW}`, articleRef: 'Artigo 1.º' })).status).toBe(404)
+    await expectUniform404(harness, await getDefault(harness))
+    await expectUniform404(harness, await getExcerpt(harness, { id: 'inexistente', sourceFile: `raw/${DEFAULT_RAW}`, articleRef: 'Artigo 1.º' }))
   })
 
-  it('S25 · every 404 is the same: status code, status message, no data and no no-store', async () => {
-    spyLogs()
+  it('S25 · every 404 is the same whole error, and only the coded causes log', async () => {
+    const logs = spyLogs()
     const harness = await newHarness()
     const base = await addSpecialist(harness, 'laboral')
     await addSource(base)
@@ -899,6 +1032,10 @@ describe('S23-S32, S39 · endpoint: access, failures, limits, logs and cache', (
 
     const suspended = await addSpecialist(harness, 'suspensa', { status: 'suspended' })
     await addSource(suspended)
+    const ambiguous = await addSpecialist(harness, 'ambigua')
+    await addSource(ambiguous, { converted: D })
+    const unknown = await addSpecialist(harness, 'indeterminada')
+    await addSource(unknown, { converted: '# TESTE\n#### ARTIGO 1.º\ncorpo\n#### ARTIGO 1.º\ncorpo bis\n' })
     const broken = await addSpecialist(harness, 'quebrada')
     await writeFile(broken.paths.ingestState, '{ not json')
     const outside = await addSpecialist(harness, 'fora')
@@ -912,27 +1049,53 @@ describe('S23-S32, S39 · endpoint: access, failures, limits, logs and cache', (
     const large = await addSpecialist(harness, 'grande')
     const largePath = await addSource(large)
     await truncate(largePath, MAX_BYTES + 1)
-    const privateOne = await addSpecialist(harness, 'privada', { company_id: 'empresa-inexistente' })
-    await addSource(privateOne)
+    const fifo = await addSpecialist(harness, 'fifo')
+    const fifoPath = await addSource(fifo, { converted: null })
+    execFileSync('mkfifo', [fifoPath])
+    await addSource(await addSpecialist(harness, 'privada', { company_id: 'empresa-inexistente' }))
+    const iva = await addSpecialist(harness, 'iva')
+    await addSource(iva, { rawPath: 'civa.original.md' })
+    const databaseFolder = join(harness.dataDir, 'db-folder')
+    await mkdir(databaseFolder, { recursive: true })
 
-    const requests: Array<{ id: string; sourceFile: string; articleRef: string }> = [
+    const source = `raw/${DEFAULT_RAW}`
+    const requests: Array<{ id: string; sourceFile: string; articleRef: string; env?: Record<string, string> }> = [
       { id: 'laboral', sourceFile: 'raw/extra.original.md', articleRef: 'Artigo 1.º' },
       { id: 'laboral', sourceFile: 'wiki/lgt.md', articleRef: 'Artigo 1.º' },
-      { id: 'laboral', sourceFile: `raw/${DEFAULT_RAW}`, articleRef: 'Artigo 999.º' },
-      { id: 'laboral', sourceFile: `raw/${DEFAULT_RAW}`, articleRef: 'Pontos 22 e 23' },
-      { id: 'inexistente', sourceFile: `raw/${DEFAULT_RAW}`, articleRef: 'Artigo 1.º' },
-      { id: 'suspensa', sourceFile: `raw/${DEFAULT_RAW}`, articleRef: 'Artigo 1.º' },
-      { id: 'quebrada', sourceFile: `raw/${DEFAULT_RAW}`, articleRef: 'Artigo 1.º' },
+      { id: 'laboral', sourceFile: 'raw/../../outside/secret.md', articleRef: 'Artigo 1.º' },
+      { id: 'laboral', sourceFile: 'raw/civa.original.md', articleRef: 'Artigo 1.º' },
+      { id: 'laboral', sourceFile: source, articleRef: 'Artigo 999.º' },
+      { id: 'laboral', sourceFile: source, articleRef: 'Pontos 22 e 23' },
+      { id: 'ambigua', sourceFile: source, articleRef: 'Artigo 3.º' },
+      { id: 'indeterminada', sourceFile: source, articleRef: 'Artigo 1.º' },
+      { id: 'semconvertida', sourceFile: source, articleRef: 'Artigo 1.º' },
+      { id: 'inexistente', sourceFile: source, articleRef: 'Artigo 1.º' },
+      { id: 'suspensa', sourceFile: source, articleRef: 'Artigo 1.º' },
+      { id: 'privada', sourceFile: source, articleRef: 'Artigo 1.º' },
+      // Coded causes, in this order.
       { id: 'fora', sourceFile: 'raw/../../outside/secret.md', articleRef: 'Artigo 1.º' },
-      { id: 'semconvertida', sourceFile: `raw/${DEFAULT_RAW}`, articleRef: 'Artigo 1.º' },
-      { id: 'grande', sourceFile: `raw/${DEFAULT_RAW}`, articleRef: 'Artigo 1.º' },
-      { id: 'privada', sourceFile: `raw/${DEFAULT_RAW}`, articleRef: 'Artigo 1.º' }
+      { id: 'grande', sourceFile: source, articleRef: 'Artigo 1.º' },
+      { id: 'quebrada', sourceFile: source, articleRef: 'Artigo 1.º' },
+      { id: 'laboral', sourceFile: source, articleRef: 'Artigo 1.º', env: { UJIMU_DB_PATH: databaseFolder } },
+      { id: 'fifo', sourceFile: source, articleRef: 'Artigo 1.º' }
     ]
+    const bodies: unknown[] = []
     for (const request of requests) {
-      const response = await getExcerpt(harness, request)
-      await expectUniform404(response)
+      const response = await getExcerpt(harness, request, { env: request.env })
       expect(response.headers.get('cache-control') ?? '', request.id).not.toContain('no-store')
+      await expectUniform404(harness, response.clone())
+      bodies.push({ ...(await response.json() as Record<string, unknown>), stack: undefined })
     }
+    for (const body of bodies) expect(body).toEqual(bodies[0])
+    expect(harness.errors).toHaveLength(requests.length)
+    for (const error of harness.errors) expect(error).toEqual(harness.errors[0])
+
+    expect(logCodes(logs.warn)).toEqual(['SOURCE_EXCERPT_PATH_OUTSIDE', 'SOURCE_EXCERPT_TOO_LARGE'])
+    expect(logCodes(logs.error)).toEqual([
+      'SOURCE_EXCERPT_STATE_FAILED',
+      'SOURCE_EXCERPT_ACCESS_FAILED',
+      'SOURCE_EXCERPT_READ_FAILED'
+    ])
   })
 
   it('S26 · a malformed request is 400 INVALID_SOURCE_EXCERPT_REQUEST', async () => {
@@ -944,8 +1107,11 @@ describe('S23-S32, S39 · endpoint: access, failures, limits, logs and cache', (
       `${base}?sourceFile=raw%2Flgt.original.md`,
       `${base}?articleRef=Artigo%201.%C2%BA`,
       `${base}?sourceFile=raw%2Flgt.original.md&sourceFile=raw%2Flgt.original.md&articleRef=Artigo%201.%C2%BA`,
+      `${base}?sourceFile=raw%2Flgt.original.md&articleRef=Artigo%201.%C2%BA&articleRef=Artigo%201.%C2%BA`,
+      `${base}?sourceFile=&articleRef=Artigo%201.%C2%BA`,
       `${base}?sourceFile=raw%2Flgt.original.md&articleRef=%20%20%20`,
-      `${base}?sourceFile=raw%2Flgt.original.md&articleRef=${'A'.repeat(241)}`
+      `${base}?sourceFile=raw%2Flgt.original.md&articleRef=${'A'.repeat(241)}`,
+      `${base}?sourceFile=${'a'.repeat(241)}&articleRef=Artigo%201.%C2%BA`
     ]
     for (const url of urls) {
       const response = await harness.fetchApp(new Request(url))
@@ -953,6 +1119,10 @@ describe('S23-S32, S39 · endpoint: access, failures, limits, logs and cache', (
       const body = await response.json() as { data?: { code?: string } }
       expect(body.data?.code, url).toBe('INVALID_SOURCE_EXCERPT_REQUEST')
     }
+
+    // Exactly 240 characters is still a valid request shape.
+    const boundary = await harness.fetchApp(new Request(`${base}?sourceFile=raw%2Flgt.original.md&articleRef=${'A'.repeat(240)}`))
+    expect(boundary.status).not.toBe(400)
   })
 
   it('S27 · a malformed state is not even read for an unsupported reference: 404 and no log', async () => {
@@ -964,19 +1134,18 @@ describe('S23-S32, S39 · endpoint: access, failures, limits, logs and cache', (
 
     for (const articleRef of ['Artigos 1.º e 2.º', 'Pontos 22 e 23']) {
       const response = await getExcerpt(harness, { sourceFile: `raw/${DEFAULT_RAW}`, articleRef })
-      expect(response.status, articleRef).toBe(404)
+      await expectUniform404(harness, response)
     }
-    expect(logs.warn).not.toHaveBeenCalled()
-    expect(logs.error).not.toHaveBeenCalled()
+    expectNoLogs(logs)
   })
 
-  it('S28 · internal failures are 404 with one error log carrying only the code', async () => {
+  it('S28 · internal failures are the uniform 404 with one error log carrying only the code', async () => {
     const stateLogs = spyLogs()
     const harness = await newHarness()
     const specialist = await addSpecialist(harness)
     await addSource(specialist)
     await writeFile(specialist.paths.ingestState, '{ not json')
-    expect((await getDefault(harness)).status).toBe(404)
+    await expectUniform404(harness, await getDefault(harness))
     expect(stateLogs.error).toHaveBeenCalledTimes(1)
     expect(stateLogs.error).toHaveBeenCalledWith(LOG_MESSAGE, { code: 'SOURCE_EXCERPT_STATE_FAILED' })
     expect(stateLogs.warn).not.toHaveBeenCalled()
@@ -986,10 +1155,10 @@ describe('S23-S32, S39 · endpoint: access, failures, limits, logs and cache', (
     const accessLogs = spyLogs()
     const folder = join(harness.dataDir, 'db-folder')
     await mkdir(folder, { recursive: true })
-    const accessResponse = await getDefault(harness, { env: { UJIMU_DB_PATH: folder } })
-    expect(accessResponse.status).toBe(404)
+    await expectUniform404(harness, await getDefault(harness, { env: { UJIMU_DB_PATH: folder } }))
     expect(accessLogs.error).toHaveBeenCalledTimes(1)
     expect(accessLogs.error).toHaveBeenCalledWith(LOG_MESSAGE, { code: 'SOURCE_EXCERPT_ACCESS_FAILED' })
+    expect(accessLogs.warn).not.toHaveBeenCalled()
     accessLogs.error.mockRestore()
     accessLogs.warn.mockRestore()
 
@@ -998,20 +1167,20 @@ describe('S23-S32, S39 · endpoint: access, failures, limits, logs and cache', (
     const fifoSpecialist = await addSpecialist(fifoHarness)
     const fifoPath = await addSource(fifoSpecialist, { converted: null })
     execFileSync('mkfifo', [fifoPath])
-    const fifoResponse = await getDefault(fifoHarness)
-    expect(fifoResponse.status).toBe(404)
+    await expectUniform404(fifoHarness, await getDefault(fifoHarness))
     expect(fifoLogs.error).toHaveBeenCalledTimes(1)
     expect(fifoLogs.error).toHaveBeenCalledWith(LOG_MESSAGE, { code: 'SOURCE_EXCERPT_READ_FAILED' })
+    expect(fifoLogs.warn).not.toHaveBeenCalled()
   })
 
-  it('S29 · a converted file above 16 MiB is 404 with a warning', async () => {
+  it('S29 · a converted file above 16 MiB is the uniform 404 with a warning', async () => {
     const logs = spyLogs()
     const harness = await newHarness()
     const specialist = await addSpecialist(harness)
     const convertedPath = await addSource(specialist)
     await truncate(convertedPath, MAX_BYTES + 1)
 
-    expect((await getDefault(harness)).status).toBe(404)
+    await expectUniform404(harness, await getDefault(harness))
     expect(logs.warn).toHaveBeenCalledTimes(1)
     expect(logs.warn).toHaveBeenCalledWith(LOG_MESSAGE, { code: 'SOURCE_EXCERPT_TOO_LARGE' })
     expect(logs.error).not.toHaveBeenCalled()
@@ -1061,7 +1230,24 @@ describe('S23-S32, S39 · endpoint: access, failures, limits, logs and cache', (
     expect(JSON.stringify(await fresh.json())).toContain('SENTINELA_TROCADA')
   })
 
-  it('S31 · logs carry only a code, never the file, the reference, paths or content', async () => {
+  it('S39 (derivado) · a changed mtime alone invalidates the cache', async () => {
+    const harness = await newHarness()
+    const specialist = await addSpecialist(harness)
+    const original = '#### ARTIGO 1.º\nSENTINELA_ANTIGA_X\n'
+    const swapped = '#### ARTIGO 1.º\n' + 'SENTINELA_TROCADA'.padEnd('SENTINELA_ANTIGA_X'.length, '_') + '\n'
+    const convertedPath = await addSource(specialist, { converted: original })
+    const fixedTime = 1_700_000_000
+    await utimes(convertedPath, fixedTime, fixedTime)
+    expect((await getDefault(harness)).status).toBe(200)
+
+    await writeFile(convertedPath, swapped)
+    await utimes(convertedPath, fixedTime + 10, fixedTime + 10)
+    const fresh = await getDefault(harness)
+    expect(fresh.status).toBe(200)
+    expect(JSON.stringify(await fresh.json())).toContain('SENTINELA_TROCADA')
+  })
+
+  it('S31 · logs carry only the expected codes, never the file, the reference, paths or content', async () => {
     const logs = spyLogs()
     const harness = await newHarness()
     const specialist = await addSpecialist(harness)
@@ -1078,6 +1264,11 @@ describe('S23-S32, S39 · endpoint: access, failures, limits, logs and cache', (
     })
     await getExcerpt(harness, { id: 'fora', sourceFile: 'raw/../../outside/secret.md', articleRef: 'Artigo 7.º' })
 
+    // Causes without a code log nothing.
+    const quiet = await addSpecialist(harness, 'calma')
+    await addSource(quiet)
+    await getExcerpt(harness, { id: 'calma', sourceFile: `raw/${DEFAULT_RAW}`, articleRef: 'Artigo 999.º' })
+
     const broken = await addSpecialist(harness, 'quebrada')
     await writeFile(broken.paths.ingestState, '{ not json')
     await getExcerpt(harness, { id: 'quebrada', sourceFile: `raw/${DEFAULT_RAW}`, articleRef: 'Artigo 1.º' })
@@ -1087,12 +1278,19 @@ describe('S23-S32, S39 · endpoint: access, failures, limits, logs and cache', (
     execFileSync('mkfifo', [fifoPath])
     await getExcerpt(harness, { id: 'fifo', sourceFile: `raw/${DEFAULT_RAW}`, articleRef: 'Artigo 1.º' })
 
+    const folder = join(harness.dataDir, 'db-folder')
+    await mkdir(folder, { recursive: true })
+    await getExcerpt(harness, { id: 'calma', sourceFile: `raw/${DEFAULT_RAW}`, articleRef: 'Artigo 1.º' }, { env: { UJIMU_DB_PATH: folder } })
+
+    expect(logCodes(logs.warn)).toEqual(['SOURCE_EXCERPT_TOO_LARGE', 'SOURCE_EXCERPT_PATH_OUTSIDE'])
+    expect(logCodes(logs.error)).toEqual([
+      'SOURCE_EXCERPT_STATE_FAILED',
+      'SOURCE_EXCERPT_READ_FAILED',
+      'SOURCE_EXCERPT_ACCESS_FAILED'
+    ])
     for (const spy of [logs.warn, logs.error]) {
       for (const call of spy.mock.calls) {
-        expect(call).toHaveLength(2)
-        expect(call[0]).toBe(LOG_MESSAGE)
         expect(Object.keys(call[1] as object)).toEqual(['code'])
-        expect(String((call[1] as { code: string }).code)).toMatch(/^SOURCE_EXCERPT_[A-Z_]+$/)
         const serialised = JSON.stringify(call)
         for (const forbidden of ['raw/', 'lgt', 'Artigo', 'SENTINELA', 'converted', harness.dataDir, 'outside']) {
           expect(serialised, forbidden).not.toContain(forbidden)
@@ -1261,8 +1459,9 @@ describe('S33 · pages/index.vue sources block', () => {
     expect(page).toContain('/api/specialists/${encodeURIComponent(selectedSpecialistId.value)}/source-excerpt')
     expect(page).toContain('Excerto indisponível')
     expect(page).toMatch(/Excerto truncado nos primeiros 8(?: |&nbsp;)000 caracteres\./)
-    expect(page).toContain('Texto convertido automaticamente do documento original; pode conter erros. Confirme no diploma oficial.')
-    expect(page).toContain('Versão actual da fonte')
+    // Notices live in the region of the Fontes block; the history notice follows fromHistory.
+    expect(block).toContain('Texto convertido automaticamente do documento original; pode conter erros. Confirme no diploma oficial.')
+    expect(block).toMatch(/fromHistory[\s\S]{0,300}Versão actual da fonte/)
     expect(page).toContain('fromHistory')
     expect(script).toContain('renderMarkdownToSafeHtml(')
   })
