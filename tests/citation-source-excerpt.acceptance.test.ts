@@ -22,6 +22,7 @@ import { createSpecialist } from '../server/utils/specialists/manager'
 import { resetSpecialistRegistryForTests } from '../server/utils/specialists/registry'
 import type { SpecialistRuntime } from '../server/utils/specialists/schema'
 import { parseArticleRef, type ArticleRefTarget, type ParsedArticleRef } from '../utils/article-refs'
+import { renderExcerptToSafeHtml } from '../utils/markdown'
 
 const SESSION_SECRET = 'source-excerpt-test-secret'
 const LOG_MESSAGE = '[ujimu] source excerpt unavailable'
@@ -247,9 +248,26 @@ describe('S1-S3 · parseArticleRef', () => {
     }
   })
 
-  it('S2 (derivado) · a reference to a specific wording of the article is unsupported', () => {
-    expect(parseArticleRef('Artigo 5.º, na redacção dada pela Lei n.º 3/20')).toBeNull()
-    expect(parseArticleRef('artigo 5.º, na redação da Lei n.º 3/20')).toBeNull()
+  it('S2 (derivado) · forms outside the grammar are unsupported, not the base article', () => {
+    for (const text of [
+      'Artigo 5.º e artigo 6',
+      'Artigo 5.º e art. 6',
+      'artigo 5.º do artigo anterior',
+      'Artigo 5.º-É',
+      'Artigo 5.ºA',
+      'Artigo 12.º -A'
+    ]) {
+      expect(parseArticleRef(text), text).toBeNull()
+    }
+  })
+
+  it('S2 (derivado) · a parenthesised remark about the wording keeps the article supported', () => {
+    expect(parseArticleRef('Artigo 5.º (redacção actual)')).toMatchObject({ key: '5', target: 'none' })
+  })
+
+  it('S3 (derivado) · a reference naming both the Code and a law is unsupported', () => {
+    expect(parseArticleRef('Artigo 3.º do Código aprovado pela Lei n.º 7/19')).toBeNull()
+    expect(parseArticleRef('artigo 19.º do Código, na redacção da Lei n.º 14/23')).toBeNull()
   })
 
   it('S3 · derives the qualifier target', () => {
@@ -285,6 +303,23 @@ describe('S4-S14, S37, S38 · findArticleExcerpt', () => {
       expect(text, forbidden).not.toContain(forbidden)
     }
     expect(foundText('#### ARTIGO 1.º\n<img src="/z.png" alt="selo">\ncorpo um\n', ref('1'))).not.toContain('<img')
+  })
+
+  it('S4 (derivado) · preparation stays linear on hostile input', () => {
+    const tail = '#### ARTIGO 1.º\ncorpo\n'
+    const inputs = {
+      comments: `${'<!-- x\n'.repeat(30_000)}${tail}`,
+      images: `${'![a](b)\n'.repeat(60_000)}${tail}`,
+      tags: `${'<img a>\n'.repeat(60_000)}${tail}`,
+      openImages: `${'![a](\n'.repeat(60_000)}${tail}`
+    }
+    for (const [name, markdown] of Object.entries(inputs)) {
+      const started = performance.now()
+      const result = find(markdown, ref('1'))
+      const elapsed = performance.now() - started
+      expect(result.status, name).toBe('found')
+      expect(elapsed, name).toBeLessThan(1000)
+    }
   })
 
   it('S5 · page headers in the middle do not end the article; the next title of same or lower level does', () => {
@@ -1430,6 +1465,16 @@ describe('S36 · readSourceExcerpt internal reasons', () => {
 // S33: page pins. S34 and S35 are host steps (browser and real data), not vitest.
 // ---------------------------------------------------------------------------
 
+describe('S33 (derivado) · excerpts render without images', () => {
+  it('drops images, including a two-line alt and a remote <img src>, and keeps the text', () => {
+    const html = renderExcerptToSafeHtml('#### ARTIGO 1.º\n\ntexto ![a\nb](http://evil.example/x.png) fim\n\n<img src="http://evil.example/y.png">\n\n![c](http://evil.example/z.png)\n')
+    expect(html).not.toContain('<img')
+    expect(html).not.toContain('evil.example')
+    expect(html).toContain('<h4>ARTIGO 1.º</h4>')
+    expect(html).toContain('texto')
+  })
+})
+
 describe('S33 · pages/index.vue sources block', () => {
   it('S33 · pins the buttons, the lazy fetch, the notices and the safe rendering', async () => {
     const page = await readFile(join(process.cwd(), 'pages/index.vue'), 'utf8')
@@ -1468,5 +1513,18 @@ describe('S33 · pages/index.vue sources block', () => {
     expect(block).toMatch(/fromHistory[\s\S]{0,300}Versão actual da fonte/)
     expect(page).toContain('fromHistory')
     expect(script).toContain('renderMarkdownToSafeHtml(')
+  })
+
+  it('S33 (derivado) · the toggle bumps the request counter first, so a stale response cannot overwrite a cached one', async () => {
+    const page = await readFile(join(process.cwd(), 'pages/index.vue'), 'utf8')
+    const toggle = page.slice(page.indexOf('async function toggleSourceExcerpt'))
+    expect(toggle).toMatch(/Promise<void> \{\s*sourceExcerptRequestId \+= 1/)
+    expect(page).toContain('renderExcerptToSafeHtml(')
+  })
+
+  it('S33 (derivado) · opening another conversation or specialist clears the open excerpt', async () => {
+    const page = await readFile(join(process.cwd(), 'pages/index.vue'), 'utf8')
+    expect(page).toMatch(/fromHistory: true,[\s\S]{0,200}\}\)\)\s*openExcerpt\.value = null/)
+    expect(page).toMatch(/watch\(selectedSpecialistId, \(\) => \{\s*openExcerpt\.value = null/)
   })
 })

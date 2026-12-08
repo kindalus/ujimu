@@ -18,3 +18,8 @@ export function renderMarkdownToSafeHtml(markdown: string): string {
 
   return String(markdownProcessor.processSync(input))
 }
+
+// Stub until the excerpt schema lands: same renderer as the answers.
+export function renderExcerptToSafeHtml(markdown: string): string {
+  return renderMarkdownToSafeHtml(markdown)
+}
