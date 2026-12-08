@@ -315,6 +315,8 @@ exit 0
     expect(sections.length).toBeGreaterThanOrEqual(2)
     for (const section of sections) expect(section.length).toBeGreaterThanOrEqual(40)
     expect(smoke).toContain('cp -R')
+    // mktemp -d is 0700 and owned by root; the image runs as ujimu, so the copy must be world-readable.
+    expect(smoke).toMatch(/cp -R[^\n]*\n[\s\S]*chmod -R a\+rX "\$COPY_DIR"[\s\S]*podman/i)
     expect(smoke).not.toMatch(/"\$\{MODEL_DIR\}:\/model/)
   })
 
