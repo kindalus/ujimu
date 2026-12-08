@@ -1,5 +1,5 @@
 import { spawn as nodeSpawn, type SpawnOptions } from 'node:child_process'
-import { access, constants, readFile, rename, rm, stat, writeFile } from 'node:fs/promises'
+import { access, constants, readFile, rename, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import type { Readable } from 'node:stream'
 import { getWikiIndexSyncState } from '../chat/wiki-excerpts'
@@ -549,6 +549,7 @@ export async function scheduleWikiIndexStartup(options: {
 }): Promise<void> {
   const env = options.env ?? process.env
   if (env.NODE_ENV === 'test' || env.VITEST) return
+  if (!options.indexer && env.UJIMU_WIKI_INDEX_ENABLED !== 'true') return
   try {
     await options.waitForWarmup()
     await reconcileWikiIndexes({
