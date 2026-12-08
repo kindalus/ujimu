@@ -277,6 +277,16 @@ export function createWikiIndexer(deps: WikiIndexerDeps = {}): WikiIndexer {
       return
     }
 
+    // Listeners come first: a child that exits during an await must not lose its close event.
+    const closedPromise = new Promise<{ code: number | null; signal: string | null; failedToStart: boolean }>((resolve) => {
+      child.on('error', () => resolve({ code: null, signal: null, failedToStart: true }))
+      child.on('close', (code, signal) => resolve({ code, signal, failedToStart: false }))
+    })
+    let stdoutTail = ''
+    let stderrTail = ''
+    child.stdout?.on('data', (chunk: Buffer | string) => { stdoutTail = (stdoutTail + chunk.toString()).slice(-STDOUT_TAIL_BYTES) })
+    child.stderr?.on('data', (chunk: Buffer | string) => { stderrTail = (stderrTail + chunk.toString()).slice(-STDERR_TAIL_BYTES) })
+
     const pid = child.pid
     if (pid) liveGroups.add(pid)
     control.killGroup = () => killGroup(pid)
@@ -287,11 +297,6 @@ export function createWikiIndexer(deps: WikiIndexerDeps = {}): WikiIndexer {
         // Best effort, Linux only.
       }
     }
-
-    let stdoutTail = ''
-    let stderrTail = ''
-    child.stdout?.on('data', (chunk: Buffer | string) => { stdoutTail = (stdoutTail + chunk.toString()).slice(-STDOUT_TAIL_BYTES) })
-    child.stderr?.on('data', (chunk: Buffer | string) => { stderrTail = (stderrTail + chunk.toString()).slice(-STDERR_TAIL_BYTES) })
 
     let timedOut = false
     let killReason: 'rss_limit' | undefined
@@ -311,10 +316,7 @@ export function createWikiIndexer(deps: WikiIndexerDeps = {}): WikiIndexer {
       }).catch(() => undefined).finally(() => { sampling = false })
     }, sampleIntervalMs)
 
-    const closed = await new Promise<{ code: number | null; signal: string | null; failedToStart: boolean }>((resolve) => {
-      child.on('error', () => resolve({ code: null, signal: null, failedToStart: true }))
-      child.on('close', (code, signal) => resolve({ code, signal, failedToStart: false }))
-    })
+    const closed = await closedPromise
     clearTimeout(timeout)
     clearInterval(sampler)
     if (pid) liveGroups.delete(pid)
