@@ -141,7 +141,7 @@ Known non-blocking warnings:
 | 82 | [`82-answer-components-protocol.html`](./82-answer-components-protocol.html) | `verified` | 2026-12-06 | Transversal. Clarification and deadline components as validated JSON events behind `UJIMU_ANSWER_COMPONENTS_ENABLED`, stored in `message_components`. S1–S16 green, gate unchanged from base, S17 in Chrome DevTools, S18 real model on an isolated labs copy (9/9, 2/2, no invalid components, clarification on 1 of 2 ambiguous questions), independent review fixes applied. |
 | 83 | [`83-citation-source-excerpt.html`](./83-citation-source-excerpt.html) | `grilled` | 2026-12-08 | Transversal. Spec approved (SHA-256 `5dadcba080636b559ab6ddf7e957c79d48cec673d79c3d13ec62f3bb2ee44d95`) after grill, package review, pre-mortem and production structure probes: S1–S39, uniform 404, converted-source cut with law/Code part rules, frozen contract for slice 84. |
 | 84 | [`84-answer-component-analytics.html`](./84-answer-component-analytics.html) | `grilled` | 2026-12-08 | Transversal; depends on 82 and 83. Spec approved (SHA-256 `c74ae18008a233343eb26d73f4dd3a6954d1d92c7160ef879b4a950834ed222d`) under a just-in-time waiver; admission re-checks D1–D7 against the integrated 83 (contract slide SHA-256 `22db38923c9043e95c20c33faf91c4b3588535f7cb4332764d1c2f7f24007520`). S1–S21, migration 0026, daily excerpt totals without identity. |
-| 81 | [`81-automatic-wiki-indexing.html`](./81-automatic-wiki-indexing.html) | `planned` | — | Transversal; depends on 80. `uv` and Python in the container reindex after ingestion, derivation and derived repair. |
+| 81 | [`81-automatic-wiki-indexing.html`](./81-automatic-wiki-indexing.html) | `grilled` | 2026-12-08 | Transversal; depends on 80. Spec approved (SHA-256 `84dcde10e969b9cc252b79f80699ea86f11cae29f0233ce5dbd7088f032bdf43`) after grill, package review, pre-mortem, a Linux memory go/no-go and a delta review. Skill pinned to `1ae475d` (configurable, length-sorted batches; pushed), batch 4, `UJIMU_WIKI_INDEX_ENABLED` off until S20 measures ≤ 900 MiB on labs. Implemented in parallel with 83. |
 
 ## Generative answer components
 
@@ -190,7 +190,7 @@ Preparation decisions, 2026-12-07 (slices 83, 84 and 81 prepared in parallel at 
 - Order: 83 and 81 are implemented in parallel; 84 follows once 83 is integrated. This replaces the 2026-12-06 order that put 81 after 84.
 - 83: a repeated article number follows the citation's qualifier (law part or Code part; no qualifier goes to the Code part); abuse controls are parse-before-read, a 16 MiB file cap and a heading-index cache, with no per-IP limit; a fixed disclosure line sits under every excerpt; real-data proof runs every benchmark citation on an isolated copy and the owner checks 10 excerpts per specialty against the official PDFs.
 - 84: prepared before 83 is done under a recorded waiver of the just-in-time rule, with a freshness check at admission; excerpt opens are stored as daily totals without visitor or user identity (architecture amended); a clarification on a grounded answer is noise to reduce.
-- 81: the onnxruntime-node CUDA download is skipped as a separate fix (`800896e`); a new `UJIMU_WIKI_INDEX_ENABLED` flag, off by default, with a low-priority, OOM-first child and `--restart=on-failure`; uv only in the build stage (architecture amended). A Linux measurement gave a 1 329 MiB peak against a ~1.1 GiB budget, so the batch size becomes configurable in the llm-wiki skill first and 81 is re-approved after that change.
+- 81: the onnxruntime-node CUDA download is skipped as a separate fix (`800896e`); a new `UJIMU_WIKI_INDEX_ENABLED` flag, off by default, with a low-priority, OOM-first child and `--restart=on-failure`; uv only in the build stage (architecture amended). A Linux measurement gave a 1 329 MiB peak against a ~1.1 GiB budget, so the batch size becomes configurable in the llm-wiki skill first and 81 is re-approved after that change. Decision, 2026-12-08: the skill change landed as kindalus/skills `1ae475d` (pushed by the lead at the user's request); the amended 81 spec was approved with batch 4 and the GO rule VmHWM ≤ min(warm MemAvailable − 300 MiB, 0.9 × watchdog).
 - Anonymous quota: the code (10/day, 40/week) is right; AGENTS.md was corrected (`c16f208`).
 
 ## Wiki excerpt context
@@ -200,7 +200,7 @@ Status: brainstorm, architecture and slice 80 spec approved 2026-11-09; slice 80
 Originating decks:
 
 - [`../brainstorm-wiki-excerpt-context.html`](../brainstorm-wiki-excerpt-context.html) — approved 2026-11-09.
-- [`../wiki-excerpt-context-architecture.html`](../wiki-excerpt-context-architecture.html) — approved 2026-11-09, version SHA-256 `ae83da073201d4848c6140cf1e1131582d5726913e387c953d42b0be945de1e6` (status label updated afterwards).
+- [`../wiki-excerpt-context-architecture.html`](../wiki-excerpt-context-architecture.html) — approved 2026-11-09, version SHA-256 `ae83da073201d4848c6140cf1e1131582d5726913e387c953d42b0be945de1e6` (status label updated afterwards); amended 2026-12-08 with slice 81 (uv only in the build stage), SHA-256 `cec3d54119d1617d3d0dff0e1bd4946799f5eafbee22c417501057abdca8f74c`.
 
 Evidence:
 
