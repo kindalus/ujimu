@@ -227,6 +227,22 @@ Run this smoke path only in a configured non-production environment with `<UJIMU
 4. Ask a scoped chat question and confirm that the response streams. If the agent emits well-formed citations, confirm that the UI shows them; if citations are missing or malformed, confirm that the answer still renders without citation entries.
 5. Review admin audit events and specialist-local agent logs; do not log source contents, prompts, answers, or secrets outside the intended agent-session log.
 
+## Source excerpts
+
+Clicking an article in the "Fontes" card calls `GET /api/specialists/:id/source-excerpt?sourceFile=raw/<file>&articleRef=<text>`. The endpoint reads only `converted/<raw_path>.md` of a usable source in the specialist ingestion state, follows the same access rules as the chat, spends no quota and writes nothing to the database. Every failure after the request shape is checked is the same 404; the reason stays internal.
+
+Access logs: the reverse proxy (Nginx) and the container runtime (Podman) record the full request line, so the query string, with `raw/<file>` and the article reference, appears in their access logs. Treat those logs as sensitive and keep their retention aligned with the rest of the request logs. Application logs carry only `{ code }` under the message `[ujimu] source excerpt unavailable`, with the codes `SOURCE_EXCERPT_PATH_OUTSIDE` and `SOURCE_EXCERPT_TOO_LARGE` (warnings) and `SOURCE_EXCERPT_ACCESS_FAILED`, `SOURCE_EXCERPT_STATE_FAILED` and `SOURCE_EXCERPT_READ_FAILED` (errors); never a file name, reference or content.
+
+Rollback: the feature has no flag. Redeploy the previous image, whose tag is recorded at deploy time in this document's deployment notes; if slice 81 shipped in the same deploy, that rollback also removes it. Without that, remove the article buttons from `pages/index.vue` and rebuild.
+
+Coupling with slice 81: the article structure that decides the Law and Code parts comes from the converted Markdown that the `llm-wiki` skill produces. After any change to `config/pi/llm-wiki.ref` or the skill, repeat this structure probe (title lines only, no source text) and compare the markers and article counts with the previous run:
+
+```sh
+grep -nE '^ {0,3}#{1,6}[[:space:]]' "$UJIMU_DATA_DIR"/specialties/*/converted/*.md | grep -iE 'artigo|republica|aprova'
+```
+
+Do not include company specialties in the probe unless explicitly authorised.
+
 ## SQLite backup
 
 The default SQLite database is `<UJIMU_DATA_DIR>/db/ujimu.sqlite`. Prefer the `sqlite3` shell backup command so the backup is consistent while the app may be running:
