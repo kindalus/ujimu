@@ -62,6 +62,11 @@ Configure these outside source control:
 - `UJIMU_PI_INGESTION_THINKING_LEVEL` — optional reasoning override for ingestion, answer judgement, attribution, and derived repair; accepts `off`, `minimal`, `low`, `medium`, `high`, `xhigh`, or `max`. Missing or empty input preserves `defaultThinkingLevel` from `<UJIMU_CONFIG_DIR>/settings.json`; invalid input aborts session creation. The Pi SDK may clamp a valid level to the selected model's capabilities.
 - `UJIMU_PI_CHAT_ENABLED` — set to `true` only where user consultations may call the Pi chat runner.
 - `UJIMU_SEMANTIC_RETRIEVAL_ENABLED` — defaults to `false`; set to `true` only after the verified E5 model cache has been provisioned under `<UJIMU_DATA_DIR>/models/transformers`.
+- `UJIMU_WIKI_INDEX_ENABLED` — defaults to `false`; `true` queues a wiki reindex after every job that writes the wiki, at startup and on admin request (see [Automatic wiki indexing](#automatic-wiki-indexing)).
+- `UJIMU_WIKI_INDEX_PYTHON` — Python of the pre-installed venv; the image sets it to `/opt/llm-wiki-index/bin/python`.
+- `UJIMU_WIKI_INDEX_TIMEOUT_MS` — indexing timeout; defaults to `1800000` (30 minutes). Invalid values fall back to the default.
+- `UJIMU_WIKI_INDEX_MAX_RSS_MB` — RSS limit watched by Node, which kills the indexer's process group above it; defaults to `1000`.
+- `UJIMU_WIKI_INDEX_BATCH_SIZE` — embedding batch size passed to the indexer as `LLM_WIKI_BATCH_SIZE`, from 1 to 256; defaults to `4`. Always keep it explicit in the env file.
 - `UJIMU_ANSWER_COMPONENTS_ENABLED` — defaults to `false`; `true` adds clarification options and deadline lists to chat answers. Components are validated on the server and stored with the answer in `message_components`; stored components keep showing in history when the flag is turned off.
 - `UJIMU_PI_CONVERSION_MAX_MARKDOWN_BYTES` — legacy/manual conversion endpoint maximum validated Markdown size; defaults to `1048576`.
 - `UJIMU_PI_PIPELINE_STALE_PROCESSING_MINUTES` — retry age for stale conversion/ingestion processing records; defaults to `30`.
@@ -93,7 +98,24 @@ Candidate embeddings remain in a bounded in-memory cache without question text. 
 
 With the same flag, each question first searches `<specialist>/db/wiki-index.sqlite`, the index written by the llm-wiki `wiki_index.py` script, and the prompt receives the six best sections outside `sources/` and `laws/` instead of the retrieval hints. The search is bounded to 5 seconds and reads the index read-only. It returns nothing, and the hints run as before, when the index is absent, has other settings, has malformed vectors, is locked by a writer, the model fails, or any `wiki/**/*.md` page (other than `index.md` and `log.md`) differs from it. Only failures log, with the code `WIKI_EXCERPTS_FAILED`; an absent or out-of-sync index logs nothing.
 
-Until the index is rebuilt automatically, any ingestion, derivation or derived-page repair puts the index out of sync and turns excerpts off for that specialty until `wiki_index.py index` is run again.
+Without `UJIMU_WIKI_INDEX_ENABLED=true`, any ingestion, derivation or derived-page repair puts the index out of sync and turns excerpts off for that specialty until `wiki_index.py index` is run again. With it, the server keeps the index in sync (next section). Excerpts are only read with `UJIMU_SEMANTIC_RETRIEVAL_ENABLED=true`, so automatic indexing is useless without it.
+
+### Automatic wiki indexing
+
+With `UJIMU_WIKI_INDEX_ENABLED=true` the server queues a reindex after every final state of an ingestion or derivation job, after an accepted derived-page repair, once per eligible specialty at startup (after the model warm-up) and on the admin button «Reindexar wiki» (a full rebuild, same-origin admin only). One run at a time, offline, with `nice -n 10`, `oom_score_adj=1000` (Linux), a Node watchdog on the child's RSS and a process-group kill on timeout, RSS limit, deletion or hard reset. A failed indexing never fails the main job; the result is stored in `<specialist>/ingest/wiki-index.json` and shown on the specialist page with a hint and whether the index is in sync.
+
+Runbook (container):
+
+- Before the first image of this feature, keep the current one: `podman tag localhost/ujimu:latest localhost/ujimu:previous`. Build off the lab host by default and move the image with `podman save` and `podman load`.
+- First deploy and any change of the flag, without a rebuild: `podman stop ujimu-prod`, `podman rm ujimu-prod`, `UJIMU_ALLOW_RECREATE=true scripts/container/create.sh prod`, `podman start ujimu-prod`. `deploy.sh` only restarts, and the env file and `--restart=on-failure` are fixed at create time; `redeploy.sh` always rebuilds. The restart policy only applies to containers created after this feature.
+- Rollback: `UJIMU_IMAGE=localhost/ujimu:previous` with the same recreation.
+- Activation: set `UJIMU_WIKI_INDEX_ENABLED=true` and, always explicit, `UJIMU_WIKI_INDEX_BATCH_SIZE=4` in `prod.env`, then recreate. Before activating: semantic retrieval must be on; run `ls -ln specialties/*/db` and remove, or give to `ujimu`, indexes created by hand; the S20 and S22 measurements must be green and recorded here.
+- Emergency stop: set `UJIMU_WIKI_INDEX_ENABLED=false` and recreate. To kill a run now, get the Python pid with `podman top ujimu-prod pid args` and run `podman exec ujimu-prod sh -c 'kill -9 -<pid>'`; the result is `WIKI_INDEX_KILLED`.
+- After a `rss_limit` kill: set `UJIMU_WIKI_INDEX_BATCH_SIZE=2` in `prod.env` and recreate.
+- Manual runs always pass the batch size, because the skill defaults to 32: `podman exec ujimu-prod env LLM_WIKI_BATCH_SIZE=4 LLM_WIKI_OFFLINE=1 /opt/llm-wiki-index/bin/python -I /app/config/pi/skills/llm-wiki/scripts/wiki_index.py index --root <root> --model-dir <modelDir>`.
+- Smoke test of a built image, without network: `scripts/container/smoke-wiki-index.sh <image> <model-dir>`.
+
+The image installs the venv in a separate build stage from `config/llm-wiki-index/requirements.txt` (hashes, `onnxruntime==1.24.3`, Python 3.13); `uv` exists only in that stage. The skill is pinned by the full commit SHA in `config/pi/llm-wiki.ref`, and `scripts/check-llm-wiki-index.mjs` fails the build when the skill's index constants or batch handling no longer match what the server reads.
 
 The user accepted two high-severity dependency advisories until a compatible safe release exists:
 
@@ -269,7 +291,7 @@ Build the default local image:
 scripts/container/build.sh
 ```
 
-Default image tag: `localhost/ujimu:latest`. Override with `UJIMU_IMAGE` when needed. The Podman build excludes the local generated `config/pi/skills/llm-wiki/` copy from the build context and lets `npm run build` sync it inside the build stage. Pass `UJIMU_LLM_WIKI_REF`, `UJIMU_LLM_WIKI_REPO`, or `UJIMU_LLM_WIKI_SUBDIR` to `scripts/container/build.sh` to pin the external skill source used by the image.
+Default image tag: `localhost/ujimu:latest`. The image also carries the wiki-indexing venv at `/opt/llm-wiki-index` (about 170 MB). Override with `UJIMU_IMAGE` when needed. The Podman build excludes the local generated `config/pi/skills/llm-wiki/` copy from the build context and lets `npm run build` sync it inside the build stage. Pass `UJIMU_LLM_WIKI_REF`, `UJIMU_LLM_WIKI_REPO`, or `UJIMU_LLM_WIKI_SUBDIR` to `scripts/container/build.sh` to pin the external skill source used by the image.
 
 Profile defaults:
 
