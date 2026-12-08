@@ -134,6 +134,17 @@ describe('S7: codes, classification and environment', () => {
     expect(await readStateFile(rootOf('iva'))).toMatchObject({ status: 'failed', error_code: 'WIKI_INDEX_MODEL_MISSING', exit_code: 2 })
   })
 
+  it('still closes when the child exits while the oom score is being written', { timeout: 4_000 }, async () => {
+    await bundle.setMode('model_missing')
+    // Hold the oom write until the child is gone, so its close event fires before any later await resumes.
+    const slowOom = async (pid: number) => {
+      await waitFor(() => !pidAlive(pid), 2_500)
+      await new Promise((resolve) => setTimeout(resolve, 150))
+    }
+    await runOnce({ writeOomScoreAdj: slowOom, readRssKb: () => null })
+    expect(await readStateFile(rootOf('iva'))).toMatchObject({ status: 'failed', error_code: 'WIKI_INDEX_MODEL_MISSING', exit_code: 2 })
+  })
+
   it('classifies settings that differ from the index', async () => {
     await bundle.setMode('settings_mismatch')
     await runOnce()
@@ -166,16 +177,14 @@ describe('S7: codes, classification and environment', () => {
 
   it('times out, killing the whole process group', async () => {
     restoreEnv?.()
-    restoreEnv = setEnv({ ...enabledIndexEnv(bundle, dataDir), UJIMU_WIKI_INDEX_TIMEOUT_MS: '600' })
+    restoreEnv = setEnv({ ...enabledIndexEnv(bundle, dataDir), UJIMU_WIKI_INDEX_TIMEOUT_MS: '1500' })
     await bundle.setMode('sleep')
     await runOnce()
     expect(await readStateFile(rootOf('iva'))).toMatchObject({ status: 'failed', error_code: 'WIKI_INDEX_TIMEOUT' })
-    // A missing pid file means the fake never got to start its sleep child before the timeout.
-    if (await fileExists(join(bundle.dir, 'sleep.iva.pid'))) {
-      const pids = await bundle.pids('iva')
-      expect(pidAlive(pids.sh)).toBe(false)
-      await waitFor(() => !pidAlive(pids.sleep), 1_000)
-    }
+    expect(await fileExists(join(bundle.dir, 'sleep.iva.pid'))).toBe(true)
+    const pids = await bundle.pids('iva')
+    expect(pidAlive(pids.sh)).toBe(false)
+    await waitFor(() => !pidAlive(pids.sleep), 1_000)
   })
 
   it('reports an unavailable python without spawning', async () => {
