@@ -10,6 +10,7 @@ import { copyTextToClipboard, formatAssistantResponseForClipboard } from '../uti
 import { formatChatResponseMetrics } from '../utils/chat-metrics'
 import type { ChatResponseMetrics } from '../utils/chat-metrics'
 import { renderMarkdownToSafeHtml } from '../utils/markdown'
+import { renderExcerptToSafeHtml } from '../utils/markdown'
 import { parseArticleRef } from '../utils/article-refs'
 
 interface PublicSpecialist {
@@ -311,6 +312,9 @@ watch(completedAssistantResponseCount, (count) => {
   inlineAdSchedule.value = extendInlineAdSchedule(inlineAdSchedule.value, count)
 })
 
+watch(selectedSpecialistId, () => {
+  openExcerpt.value = null
+})
 watch(question, () => {
   void nextTick(resizeQuestionTextarea)
 })
@@ -437,6 +441,7 @@ async function openConversation(conversationId: string): Promise<boolean> {
       fromHistory: true,
       status: 'done'
     }))
+    openExcerpt.value = null
     queuedQuestions.value = []
     question.value = ''
     editingMessageId.value = ''
@@ -555,16 +560,18 @@ function isSourceExcerptOpen(message: ChatUiMessage, citationIndex: number, arti
   return openExcerpt.value?.key === sourceExcerptKey(message, citationIndex, articleRef)
 }
 
+// Every click first supersedes the response still in flight.
 async function toggleSourceExcerpt(
   message: ChatUiMessage,
   citationIndex: number,
   citation: ChatCitation,
   articleRef: string
 ): Promise<void> {
+  sourceExcerptRequestId += 1
+  const requestId = sourceExcerptRequestId
   const key = sourceExcerptKey(message, citationIndex, articleRef)
   if (openExcerpt.value?.key === key) {
     openExcerpt.value = null
-    sourceExcerptRequestId += 1
     return
   }
 
@@ -575,15 +582,13 @@ async function toggleSourceExcerpt(
     return
   }
 
-  sourceExcerptRequestId += 1
-  const requestId = sourceExcerptRequestId
   openExcerpt.value = { ...base, status: 'loading', html: '', truncated: false }
   let result: Pick<SourceExcerptView, 'status' | 'html' | 'truncated'> = { status: 'unavailable', html: '', truncated: false }
   try {
     const response = await fetch(`/api/specialists/${encodeURIComponent(selectedSpecialistId.value)}/source-excerpt?sourceFile=${encodeURIComponent(citation.sourceFile ?? '')}&articleRef=${encodeURIComponent(articleRef)}`)
     if (response.ok) {
       const payload = (await response.json()) as { excerpt: { text: string; truncated: boolean } }
-      result = { status: 'found', html: renderMarkdownToSafeHtml(payload.excerpt.text), truncated: payload.excerpt.truncated }
+      result = { status: 'found', html: renderExcerptToSafeHtml(payload.excerpt.text), truncated: payload.excerpt.truncated }
       sourceExcerptResults.set(key, result)
     } else if (response.status === 404) {
       sourceExcerptResults.set(key, result)
