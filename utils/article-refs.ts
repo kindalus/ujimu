@@ -18,7 +18,7 @@ export interface ParsedArticleRef {
   target: ArticleRefTarget
 }
 
-export interface ArticleToken {
+interface ArticleToken {
   number: number
   suffix: string | null
   /** Index in the normalised text right after the token and its suffix. */

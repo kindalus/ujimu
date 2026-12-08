@@ -14,10 +14,10 @@ import {
 } from '../../../utils/article-refs'
 
 /** Maximum number of code points returned for one excerpt. */
-export const SOURCE_EXCERPT_MAX_CHARACTERS = 8000
+const SOURCE_EXCERPT_MAX_CHARACTERS = 8000
 
 /** Maximum converted file size read from disk, in bytes. */
-export const SOURCE_EXCERPT_MAX_BYTES = 16 * 1024 * 1024
+const SOURCE_EXCERPT_MAX_BYTES = 16 * 1024 * 1024
 
 export type ArticleExcerptResult =
   | { status: 'found'; key: string; text: string; truncated: boolean }
@@ -76,7 +76,7 @@ interface SourceTitle {
 }
 
 /** The cleaned text of a converted file and its titles. Cacheable by file identity. */
-export interface PreparedSource {
+interface PreparedSource {
   lines: string[]
   titles: SourceTitle[]
   /** Law and Code parts, found once when the source is prepared. */
@@ -197,7 +197,7 @@ function readTitleLine(line: string): { level: number; text: string } | null {
 }
 
 /** Cleans the converted markdown and finds its titles. Pure and linear. */
-export function prepareSource(markdown: string): PreparedSource {
+function prepareSource(markdown: string): PreparedSource {
   let text = markdown.charCodeAt(0) === 0xfeff ? markdown.slice(1) : markdown
   text = text.split('\r\n').join('\n').split('\r').join('\n')
   text = stripImages(stripComments(stripFrontmatter(text)))
@@ -330,7 +330,7 @@ function cutText(text: string): { text: string; truncated: boolean } {
 }
 
 /** Finds and cuts the referenced article in an already prepared source. */
-export function findArticleInPrepared(source: PreparedSource, ref: ParsedArticleRef): ArticleExcerptResult {
+function findArticleInPrepared(source: PreparedSource, ref: ParsedArticleRef): ArticleExcerptResult {
   const picked = pickArticle(source, ref)
   if (picked.status !== 'found') return { status: picked.status }
   const title = picked.title
