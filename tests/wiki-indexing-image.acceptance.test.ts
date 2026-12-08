@@ -305,4 +305,21 @@ exit 0
     expect(smoke).toContain('--network none')
     expect(smoke).toContain('LLM_WIKI_BATCH_SIZE=4')
   })
+
+  it('keeps the smoke page indexable and the model volume untouched', async () => {
+    const smoke = await readFile('scripts/container/smoke-wiki-index.sh', 'utf8')
+    const page = /printf "([^"]*)" > "\$ROOT\/wiki\/articles\/art-1\.md"/.exec(smoke)?.[1]
+    expect(page).toBeDefined()
+    // wiki_index.py drops sections shorter than 40 characters, so two long ones keep the vector check meaningful.
+    const sections = page!.split('\\n').join('\n').split(/^## .*$/m).slice(1).map((part) => part.trim())
+    expect(sections.length).toBeGreaterThanOrEqual(2)
+    for (const section of sections) expect(section.length).toBeGreaterThanOrEqual(40)
+    expect(smoke).toContain('cp -R')
+    expect(smoke).not.toMatch(/"\$\{MODEL_DIR\}:\/model/)
+  })
+
+  it('tells the operator to reindex after a killed run', async () => {
+    const operations = await readFile('docs/operations.md', 'utf8')
+    expect(operations).toContain('hot rollback journal')
+  })
 })

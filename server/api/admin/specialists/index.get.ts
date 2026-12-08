@@ -9,7 +9,7 @@ export default defineEventHandler(async (event) => {
   requireAdmin(database, event)
   const snapshot = await getSpecialistRegistry()
   return {
-    specialists: await Promise.all(snapshot.specialists.map((specialist) => toAdminSpecialistPayload(specialist))),
+    specialists: await Promise.all(snapshot.specialists.map(toAdminSpecialistPayload)),
     errors: snapshot.errors,
     failed_initializations: await listFailedInitializationPayloads(database)
   }
