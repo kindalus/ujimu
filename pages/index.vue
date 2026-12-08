@@ -11,7 +11,7 @@ import { formatChatResponseMetrics } from '../utils/chat-metrics'
 import type { ChatResponseMetrics } from '../utils/chat-metrics'
 import { renderMarkdownToSafeHtml } from '../utils/markdown'
 import { renderExcerptToSafeHtml } from '../utils/markdown'
-import { parseArticleRef } from '../utils/article-refs'
+import { normalizeArticleText, parseArticleRef } from '../utils/article-refs'
 
 interface PublicSpecialist {
   id: string
@@ -160,7 +160,7 @@ interface ChatUiMessage extends ChatMessage {
 }
 
 interface SourceExcerptView {
-  /** message id · citation index · article key */
+  /** message id · citation index · normalised reference */
   key: string
   /** message id · citation index */
   citationKey: string
@@ -553,7 +553,7 @@ function sourceExcerptCitationKey(message: ChatUiMessage, citationIndex: number)
 }
 
 function sourceExcerptKey(message: ChatUiMessage, citationIndex: number, articleRef: string): string {
-  return `${sourceExcerptCitationKey(message, citationIndex)}·${parseArticleRef(articleRef)?.key ?? ''}`
+  return `${sourceExcerptCitationKey(message, citationIndex)}·${normalizeArticleText(articleRef)}`
 }
 
 function isSourceExcerptOpen(message: ChatUiMessage, citationIndex: number, articleRef: string): boolean {
