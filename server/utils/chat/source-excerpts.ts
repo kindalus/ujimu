@@ -119,7 +119,6 @@ function stripImagesFromLine(line: string, labels: Set<string>): string {
   let cursor = 0
   let noBracket = false
   let noParenthesis = false
-  let noAngle = false
   while (cursor < line.length) {
     if (nextBang >= 0 && nextBang < cursor) nextBang = line.indexOf('![', cursor)
     if (nextTag >= 0 && nextTag < cursor) nextTag = line.indexOf('<img', cursor)
@@ -130,8 +129,7 @@ function stripImagesFromLine(line: string, labels: Set<string>): string {
     }
     out += line.slice(cursor, next)
     if (next === nextTag) {
-      const close = noAngle ? -1 : line.indexOf('>', next)
-      noAngle = close < 0
+      const close = line.indexOf('>', next)
       cursor = close < 0 ? line.length : close + 1
       continue
     }
