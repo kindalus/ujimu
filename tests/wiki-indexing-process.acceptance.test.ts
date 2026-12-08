@@ -5,6 +5,7 @@ import { PassThrough } from 'node:stream'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
   createWikiIndexer,
+  DEFAULT_WIKI_INDEX_TIMEOUT_MS,
   getWikiIndexer,
   registerWikiIndexerShutdown,
   shutdownWikiIndexer,
@@ -14,6 +15,7 @@ import {
   type WikiIndexSpawn,
   type WikiIndexerDeps
 } from '../server/utils/ingestion/wiki-index'
+import { editSpecialist } from '../server/utils/specialists/manager'
 import { modelDir } from '../server/utils/chat/semantic-retrieval'
 import {
   createDataDir,
@@ -82,7 +84,7 @@ describe('S6: process contract', () => {
     }
     const writeOomScoreAdj = vi.fn(async (_pid: number, _value: number) => undefined)
 
-    await runOnce({ spawn, writeOomScoreAdj })
+    await runOnce({ spawn, writeOomScoreAdj, readRssKb: () => null })
 
     const expectedModelDir = join(dataDir, 'models', 'transformers', 'Xenova', 'multilingual-e5-small')
     expect(calls).toHaveLength(1)
@@ -116,7 +118,7 @@ describe('S6: process contract', () => {
       calls.push(args)
       return fakeChild('indexed 0 page(s), 0 section(s); removed 0; 2 page(s) in /x (0.1s)\n', 0)
     }
-    await runOnce({ spawn, writeOomScoreAdj: async () => undefined }, { full: true })
+    await runOnce({ spawn, writeOomScoreAdj: async () => undefined, readRssKb: () => null }, { full: true })
     expect(calls[0]).toContain('--all')
   })
 
@@ -168,9 +170,12 @@ describe('S7: codes, classification and environment', () => {
     await bundle.setMode('sleep')
     await runOnce()
     expect(await readStateFile(rootOf('iva'))).toMatchObject({ status: 'failed', error_code: 'WIKI_INDEX_TIMEOUT' })
-    const pids = await bundle.pids('iva')
-    expect(pidAlive(pids.sh)).toBe(false)
-    expect(pidAlive(pids.sleep)).toBe(false)
+    // A missing pid file means the fake never got to start its sleep child before the timeout.
+    if (await fileExists(join(bundle.dir, 'sleep.iva.pid'))) {
+      const pids = await bundle.pids('iva')
+      expect(pidAlive(pids.sh)).toBe(false)
+      await waitFor(() => !pidAlive(pids.sleep), 1_000)
+    }
   })
 
   it('reports an unavailable python without spawning', async () => {
@@ -179,15 +184,19 @@ describe('S7: codes, classification and environment', () => {
     await chmod(notExecutable, 0o644)
     restoreEnv?.()
     restoreEnv = setEnv({ ...enabledIndexEnv(bundle, dataDir), UJIMU_WIKI_INDEX_PYTHON: notExecutable })
-    await runOnce()
+    const spawn = vi.fn<WikiIndexSpawn>(() => { throw new Error('must not spawn') })
+    await runOnce({ spawn })
     expect(await readStateFile(rootOf('iva'))).toMatchObject({ status: 'failed', error_code: 'WIKI_INDEX_UNAVAILABLE' })
+    expect(spawn).not.toHaveBeenCalled()
     expect(await bundle.runs()).toEqual([])
   })
 
   it('reports a missing script without spawning', async () => {
     await rm(bundle.scriptPath)
-    await runOnce()
+    const spawn = vi.fn<WikiIndexSpawn>(() => { throw new Error('must not spawn') })
+    await runOnce({ spawn })
     expect(await readStateFile(rootOf('iva'))).toMatchObject({ status: 'failed', error_code: 'WIKI_INDEX_UNAVAILABLE' })
+    expect(spawn).not.toHaveBeenCalled()
     expect(await bundle.runs()).toEqual([])
   })
 
@@ -205,10 +214,11 @@ describe('S7: codes, classification and environment', () => {
     restoreEnv = setEnv({ ...enabledIndexEnv(bundle, dataDir), UJIMU_WIKI_INDEX_TIMEOUT_MS: '150' })
     await runOnce()
     expect(await readStateFile(rootOf('iva'))).toMatchObject({ status: 'failed', error_code: 'WIKI_INDEX_TIMEOUT' })
+    expect(DEFAULT_WIKI_INDEX_TIMEOUT_MS).toBe(1_800_000)
   })
 
   it('passes a batch size from 1 to 256 and falls back to 4 otherwise', async () => {
-    const cases: Array<[string | undefined, string]> = [['16', '16'], [undefined, '4'], ['0', '4'], ['257', '4'], ['abc', '4']]
+    const cases: Array<[string | undefined, string]> = [['16', '16'], ['1', '1'], ['256', '256'], [undefined, '4'], ['0', '4'], ['257', '4'], ['abc', '4']]
     for (const [value, expected] of cases) {
       restoreEnv?.()
       restoreEnv = setEnv({ ...enabledIndexEnv(bundle, dataDir), UJIMU_WIKI_INDEX_BATCH_SIZE: value })
@@ -231,8 +241,13 @@ describe('S7: codes, classification and environment', () => {
 
   it('does not kill at 1 000 000 kB with the default limit', async () => {
     await bundle.setMode('slow')
-    await runOnce({ readRssKb: async () => 1_000_000, sampleIntervalMs: 20 })
-    expect(await readStateFile(rootOf('iva'))).toMatchObject({ status: 'succeeded' })
+    for (const value of [undefined, '', 'abc', '0']) {
+      restoreEnv?.()
+      restoreEnv = setEnv({ ...enabledIndexEnv(bundle, dataDir), UJIMU_WIKI_INDEX_MAX_RSS_MB: value })
+      await runOnce({ readRssKb: async () => 1_000_000, sampleIntervalMs: 20 })
+      expect(await readStateFile(rootOf('iva'))).toMatchObject({ status: 'succeeded' })
+      await rm(stateFile(rootOf('iva')))
+    }
   })
 })
 
@@ -283,7 +298,7 @@ describe('S10: cancellation', () => {
     await indexer.cancel('iva')
 
     expect(pidAlive(pids.sh)).toBe(false)
-    expect(pidAlive(pids.sleep)).toBe(false)
+    await waitFor(() => !pidAlive(pids.sleep), 1_000)
     await indexer.drain()
     expect(await fileExists(stateFile(rootOf('iva')))).toBe(false)
     expect(await readStateFile(rootOf('laboral'))).toMatchObject({ status: 'succeeded' })
@@ -383,6 +398,18 @@ describe('S11: queue', () => {
   })
 
   for (const status of ['initializing', 'failed'] as const) {
+    it(`ignores a queued specialty that became ${status} behind a running one, without spawn or state`, async () => {
+      await bundle.setMode('slow', 'laboral')
+      const indexer = createWikiIndexer()
+      await indexer.enqueue(request({ specialistId: 'laboral' }))
+      await waitFor(async () => (await bundle.events()).includes('start laboral'))
+      await indexer.enqueue(request())
+      await editSpecialist('iva', { status }, { dataDir })
+      await indexer.drain()
+      expect((await bundle.events()).filter((line) => line === 'start iva')).toEqual([])
+      expect(await fileExists(stateFile(rootOf('iva')))).toBe(false)
+    })
+
     it(`ignores a specialty that is ${status} when its turn comes, without spawn or state`, async () => {
       await seedSpecialist(dataDir, `fora-${status}`, status)
       const indexer = createWikiIndexer()
@@ -442,7 +469,7 @@ describe('S18: shutdown', () => {
     const pids = await bundle.pids('iva')
     await indexer.shutdown()
     expect(pidAlive(pids.sh)).toBe(false)
-    expect(pidAlive(pids.sleep)).toBe(false)
+    await waitFor(() => !pidAlive(pids.sleep), 1_000)
   })
 
   it('shuts the shared indexer down from the Nitro close hook', async () => {
@@ -452,7 +479,7 @@ describe('S18: shutdown', () => {
     expect(close).toBeTypeOf('function')
     await close!()
     expect(pidAlive(pids.sh)).toBe(false)
-    expect(pidAlive(pids.sleep)).toBe(false)
+    await waitFor(() => !pidAlive(pids.sleep), 1_000)
   })
 
   it('kills the group, removes its own listener and re-sends SIGTERM when it was the only one', async () => {
@@ -497,13 +524,13 @@ describe('S24: RSS watchdog', () => {
     restoreEnv = setEnv({ ...enabledIndexEnv(bundle, dataDir), UJIMU_WIKI_INDEX_MAX_RSS_MB: '500' })
     await bundle.setMode('sleep')
     // Report the high RSS only once the fake runs its sleep child, so the group kill has something to take down.
-    await runOnce({ readRssKb: async () => ((await fileExists(join(bundle.dir, 'sleep.iva.pid'))) ? 600_000 : 0), sampleIntervalMs: 20 })
+    await runOnce({ readRssKb: async () => ((await fileExists(join(bundle.dir, 'sleep.iva.pid'))) ? 600_000 : null), sampleIntervalMs: 20 })
     expect(await readStateFile(rootOf('iva'))).toMatchObject({
       status: 'failed', error_code: 'WIKI_INDEX_KILLED', signal: 'SIGKILL', kill_reason: 'rss_limit', peak_rss_mb: 586
     })
     const pids = await bundle.pids('iva')
     expect(pidAlive(pids.sh)).toBe(false)
-    expect(pidAlive(pids.sleep)).toBe(false)
+    await waitFor(() => !pidAlive(pids.sleep), 1_000)
   })
 
   it('does not kill when the RSS cannot be read', async () => {

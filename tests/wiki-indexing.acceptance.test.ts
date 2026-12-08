@@ -26,7 +26,7 @@ import {
   readOperationalEvents,
   seedSpecialist,
   setEnv,
-  stateFile,
+  readStateFile,
   waitFor,
   writeStateFile,
   sampleState
@@ -370,16 +370,20 @@ describe('S12: startup pass', () => {
     return dataDir
   }
 
-  function recordingIndexer(onRequest?: (request: WikiIndexRequest) => Promise<void>) {
+  function recordingIndexer(onDrain?: (requests: WikiIndexRequest[]) => Promise<void>) {
     const requests: WikiIndexRequest[] = []
+    const drainedAt: number[] = []
     return {
       requests,
+      drainedAt,
       enqueue: vi.fn(async (request: WikiIndexRequest) => {
         requests.push(request)
-        await onRequest?.(request)
         return { status: 'queued' as const }
       }),
-      drain: vi.fn(async () => undefined)
+      drain: vi.fn(async () => {
+        drainedAt.push(requests.length)
+        await onDrain?.(requests)
+      })
     }
   }
 
@@ -395,8 +399,9 @@ describe('S12: startup pass', () => {
 
   it('comes back once with full when the index has other settings', async () => {
     const dataDir = await fiveSpecialists()
-    const indexer = recordingIndexer(async (request) => {
-      if (request.specialistId === 'iva' && !request.full) {
+    // The state only exists once the queue drained: a reconciler that reads it before draining misses it.
+    const indexer = recordingIndexer(async (requests) => {
+      if (requests.some((request) => request.specialistId === 'iva' && !request.full)) {
         await writeStateFile(join(dataDir, 'specialties', 'iva'), sampleState({
           status: 'failed', trigger: 'startup', exit_code: 2, error_code: 'WIKI_INDEX_SETTINGS_MISMATCH'
         }))
@@ -406,6 +411,9 @@ describe('S12: startup pass', () => {
     const forIva = indexer.requests.filter((request) => request.specialistId === 'iva')
     expect(forIva).toHaveLength(2)
     expect(forIva[1]).toMatchObject({ trigger: 'startup', full: true })
+    // The first drain happened after the three startup entries and before the full one.
+    expect(indexer.drainedAt[0]).toBe(3)
+    expect(indexer.requests.indexOf(forIva[1]!)).toBeGreaterThanOrEqual(3)
     expect(indexer.requests.filter((request) => request.specialistId !== 'iva').every((request) => !request.full)).toBe(true)
   })
 
@@ -442,6 +450,7 @@ describe('S23: the production path reaches the real indexer', () => {
     const dataDir = await createDataDir()
     const bundle = await createFakeIndexerBundle()
     await bundle.setMode('slow')
+    restoreEnv?.()
     restoreEnv = setEnv({ ...enabledIndexEnv(bundle, dataDir), UJIMU_PI_INGESTION_ENABLED: undefined })
     const database = await openDatabase(dataDir)
     await seedSpecialist(dataDir, 'iva', 'awaiting_sources')
@@ -455,7 +464,7 @@ describe('S23: the production path reaches the real indexer', () => {
     const runs = await bundle.runs()
     expect(runs).toHaveLength(1)
     expect(runs[0]).toContain(`--root ${join(dataDir, 'specialties', 'iva')}`)
-    expect(stateFile(join(dataDir, 'specialties', 'iva'))).toBeTruthy()
+    expect(await readStateFile(join(dataDir, 'specialties', 'iva'))).toMatchObject({ status: 'succeeded', trigger: 'ingestion' })
     database.close()
   })
 })

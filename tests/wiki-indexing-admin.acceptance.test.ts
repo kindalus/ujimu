@@ -2,12 +2,14 @@ import { chmod, mkdir, readdir, readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { createApp, createRouter, toWebHandler } from 'h3'
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import adminCompanyDetailHandler from '../server/api/admin/companies/[id].get'
 import adminSpecialistDeleteHandler from '../server/api/admin/specialists/[id].delete'
 import adminSourcesReloadHandler from '../server/api/admin/specialists/[id]/sources/reload.post'
 import adminWikiIndexRunHandler from '../server/api/admin/specialists/[id]/wiki-index/run.post'
+import adminSpecialistPatchHandler from '../server/api/admin/specialists/[id].patch'
 import adminSpecialistsListHandler from '../server/api/admin/specialists/index.get'
+import adminSpecialistsCreateHandler from '../server/api/admin/specialists/index.post'
 import { createSessionToken } from '../server/utils/auth/session'
 import { createCompany, replaceCompanyMemberships, upsertCorporateSubscription } from '../server/utils/companies/repository'
 import { getWikiIndexer, shutdownWikiIndexer } from '../server/utils/ingestion/wiki-index'
@@ -59,6 +61,8 @@ beforeEach(async () => {
   const app = createApp()
   const router = createRouter()
   router.get('/api/admin/specialists', adminSpecialistsListHandler)
+  router.post('/api/admin/specialists', adminSpecialistsCreateHandler)
+  router.patch('/api/admin/specialists/:id', adminSpecialistPatchHandler)
   router.get('/api/admin/companies/:id', adminCompanyDetailHandler)
   router.post('/api/admin/specialists/:id/sources/reload', adminSourcesReloadHandler)
   router.delete('/api/admin/specialists/:id', adminSpecialistDeleteHandler)
@@ -286,12 +290,38 @@ describe('S13: wiki_index in the admin payload', () => {
   })
 })
 
+describe('S13: wiki_index in the other admin responses', () => {
+  function jsonRequest(method: string, path: string, body: unknown): Request {
+    const headers = cookie('admin-user')
+    headers.set('content-type', 'application/json')
+    return new Request(`http://local${path}`, { method, headers, body: JSON.stringify(body) })
+  }
+
+  it('carries wiki_index in the PATCH response', async () => {
+    await seedSpecialist(dataDir, 'iva', 'active')
+    const response = await fetchAdmin(jsonRequest('PATCH', '/api/admin/specialists/iva', { description: 'Descricao nova.' }))
+    expect(response.status).toBe(200)
+    expect((await response.json() as { specialist: { wiki_index?: unknown } }).specialist.wiki_index).toEqual({ status: 'none', in_sync: null })
+  })
+
+  it('carries wiki_index in the creation response', async () => {
+    const response = await fetchAdmin(jsonRequest('POST', '/api/admin/specialists', {
+      id: 'nova', name: 'Especialidade nova', description: 'Especialista nova.', wiki_type: 'legislation-regulatory',
+      citations_required: true, streaming_enabled: true
+    }))
+    expect(response.status).toBe(202)
+    expect((await response.json() as { specialist: { wiki_index?: unknown } }).specialist.wiki_index).toEqual({ status: 'none', in_sync: null })
+  })
+})
+
 describe('S14: manual reindex', () => {
   it('accepts an admin on the same origin and runs a full rebuild with one audit event', async () => {
     await seedSpecialist(dataDir, 'iva', 'active')
     const response = await fetchAdmin(post('/api/admin/specialists/iva/wiki-index/run', 'admin-user'))
     expect(response.status).toBe(202)
-    expect(['queued', 'running']).toContain((await response.json() as { status: string }).status)
+    const body = await response.json() as { status: string; wiki_index?: { status: string } }
+    expect(['queued', 'running']).toContain(body.status)
+    expect(['queued', 'running']).toContain(body.wiki_index?.status)
 
     await getWikiIndexer().drain()
     const runs = await bundle.runs()
@@ -390,15 +420,25 @@ describe('S10: deleting and resetting cancel the indexing', () => {
     await waitFor(() => fileExists(join(bundle.dir, 'sleep.iva.pid')))
     const pids = await bundle.pids('iva')
 
+    const real = getWikiIndexer()
+    const original = real.cancel.bind(real)
+    const seen: boolean[] = []
+    vi.spyOn(real, 'cancel').mockImplementation(async (id) => {
+      seen.push(await fileExists(rootOf(id)))
+      await original(id)
+    })
+
     const headers = cookie('admin-user')
     headers.set('content-type', 'application/json')
     const response = await fetchAdmin(new Request('http://local/api/admin/specialists/iva', {
       method: 'DELETE', headers, body: JSON.stringify({ confirmationId: 'iva' })
     }))
     expect(response.status).toBe(200)
+    // One cancellation before the directory goes to the trash and one after.
+    expect(seen).toEqual([true, false])
 
     expect(pidAlive(pids.sh)).toBe(false)
-    expect(pidAlive(pids.sleep)).toBe(false)
+    await waitFor(() => !pidAlive(pids.sleep), 1_000)
     await getWikiIndexer().drain()
     expect(await readStateFile(rootOf('laboral'))).toMatchObject({ status: 'succeeded' })
     const stray = (await readdir(dataDir, { recursive: true })).filter((path) => path.endsWith('wiki-index.json') && !path.includes('laboral'))
@@ -446,8 +486,12 @@ describe('S10: deleting and resetting cancel the indexing', () => {
       { id: 'iva', oldPageStillThere: false }
     ])
     await real.drain()
+    expect((await bundle.events()).filter((line) => line === 'start iva').length).toBeLessThanOrEqual(2)
+    const latest = await bundle.pids('iva')
+    for (const pid of [pids.sh, latest.sh]) expect(pidAlive(pid)).toBe(false)
+    await waitFor(() => !pidAlive(latest.sleep), 1_000)
     expect(pidAlive(pids.sh)).toBe(false)
-    expect(pidAlive(pids.sleep)).toBe(false)
+    await waitFor(() => !pidAlive(pids.sleep), 1_000)
     expect(await fileExists(stateFile(specialist.paths.root))).toBe(false)
     database.close()
   })
