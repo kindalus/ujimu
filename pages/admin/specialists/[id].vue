@@ -247,11 +247,8 @@ async function runWikiIndex(): Promise<void> {
     })
     if (!response.ok) throw new Error(await readAdminApiError(response))
 
-    const payload = (await response.json()) as { status: 'queued' | 'running' }
-    replaceSpecialist({
-      ...specialist.value!,
-      wiki_index: { ...(specialist.value!.wiki_index ?? { in_sync: null }), status: payload.status } as AdminWikiIndex
-    })
+    const payload = (await response.json()) as { status: 'queued' | 'running'; wiki_index: AdminWikiIndex }
+    replaceSpecialist({ ...specialist.value!, wiki_index: payload.wiki_index })
     feedback.value = 'Reindexação pedida. Use Actualizar para acompanhar o estado.'
   })
 }

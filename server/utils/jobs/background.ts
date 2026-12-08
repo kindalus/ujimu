@@ -374,9 +374,12 @@ function queueWikiIndex(
   trigger: WikiIndexTrigger | undefined
 ): void {
   if (!trigger) return
-  const dataDir = options.dataDir ?? resolveAppConfig().dataDir
+  let dataDir = options.dataDir
   void Promise.resolve()
-    .then(() => (options.wikiIndexer ?? getWikiIndexer()).enqueue({ specialistId: job.specialist_id, dataDir, trigger, full: false }))
+    .then(() => {
+      dataDir ??= resolveAppConfig().dataDir
+      return (options.wikiIndexer ?? getWikiIndexer()).enqueue({ specialistId: job.specialist_id, dataDir, trigger, full: false })
+    })
     .catch((error: unknown) => writeOperationalEventSafely({
       category: 'ingestion',
       event: 'wiki_index_enqueue_failed',
