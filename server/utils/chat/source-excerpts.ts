@@ -79,6 +79,8 @@ interface SourceTitle {
 export interface PreparedSource {
   lines: string[]
   titles: SourceTitle[]
+  /** Law and Code parts, found once when the source is prepared. */
+  structure: Structure
 }
 
 function stripComments(text: string): string {
@@ -139,7 +141,7 @@ function stripImagesFromLine(line: string, labels: Set<string>): string {
       out += '!['
       cursor = next + 2
     } else if (line[altEnd + 1] === '(') {
-      const close = noParenthesis ? -1 : line.indexOf(')', altEnd)
+      const close: number = noParenthesis ? -1 : line.indexOf(')', altEnd)
       noParenthesis = close < 0
       cursor = close < 0 ? altEnd + 1 : close + 1
     } else if (line[altEnd + 1] === '[') {
@@ -227,7 +229,7 @@ export function prepareSource(markdown: string): PreparedSource {
     }
     lines.push(line)
   }
-  return { lines, titles }
+  return { lines, titles, structure: analyzeStructure({ lines, titles }) }
 }
 
 interface Range {
@@ -246,7 +248,7 @@ function titleWords(title: SourceTitle): string[] {
   return title.plain.split(/[^a-z0-9]+/).filter(Boolean)
 }
 
-function analyzeStructure(source: PreparedSource): Structure {
+function analyzeStructure(source: Pick<PreparedSource, 'lines' | 'titles'>): Structure {
   const none: Structure = { kind: 'none', determined: false, law: null, code: null }
   const candidates = source.titles.filter((title) => !title.isArticle)
   const republications = candidates.filter((title) =>
@@ -289,16 +291,16 @@ function inRange(title: SourceTitle, range: Range | null): boolean {
   return range !== null && title.line >= range.start && title.line < range.end
 }
 
-type Pick = { status: 'found'; title: SourceTitle } | { status: 'not_found' | 'ambiguous' | 'structure_unknown' }
+type ArticlePick = { status: 'found'; title: SourceTitle } | { status: 'not_found' | 'ambiguous' | 'structure_unknown' }
 
-function pickFrom(titles: SourceTitle[]): Pick {
+function pickFrom(titles: SourceTitle[]): ArticlePick {
   if (titles.length === 1) return { status: 'found', title: titles[0]! }
   return { status: titles.length === 0 ? 'not_found' : 'ambiguous' }
 }
 
-function pickArticle(source: PreparedSource, ref: ParsedArticleRef): Pick {
+function pickArticle(source: PreparedSource, ref: ParsedArticleRef): ArticlePick {
   const matches = source.titles.filter((title) => title.articleKey === ref.key)
-  const structure = analyzeStructure(source)
+  const { structure } = source
   if (structure.kind === 'none') {
     return matches.length > 1 ? { status: 'structure_unknown' } : pickFrom(matches)
   }
@@ -332,7 +334,7 @@ export function findArticleInPrepared(source: PreparedSource, ref: ParsedArticle
   const picked = pickArticle(source, ref)
   if (picked.status !== 'found') return { status: picked.status }
   const title = picked.title
-  const structure = analyzeStructure(source)
+  const { structure } = source
   const part = [structure.law, structure.code].find((range) => inRange(title, range)) ?? null
 
   const index = source.titles.indexOf(title)
@@ -367,6 +369,8 @@ const MAX_CACHE_BYTES = 64 * 1024 * 1024
 interface CachedSource {
   mtimeMs: number
   size: number
+  /** Approximate memory: file bytes plus the line array. */
+  weight: number
   prepared: PreparedSource
 }
 
@@ -382,15 +386,15 @@ function cacheGet(path: string, mtimeMs: number, size: number): PreparedSource |
 function cacheSet(path: string, entry: CachedSource): void {
   const previous = preparedCache.get(path)
   if (previous) {
-    preparedCacheBytes -= previous.size
+    preparedCacheBytes -= previous.weight
     preparedCache.delete(path)
   }
   preparedCache.set(path, entry)
-  preparedCacheBytes += entry.size
+  preparedCacheBytes += entry.weight
   for (const [key, value] of preparedCache) {
     if (preparedCacheBytes <= MAX_CACHE_BYTES || key === path) break
     preparedCache.delete(key)
-    preparedCacheBytes -= value.size
+    preparedCacheBytes -= value.weight
   }
 }
 
@@ -457,8 +461,21 @@ export async function readSourceExcerpt(
       if (cached) {
         prepared = cached
       } else {
-        prepared = prepareSource(await handle.readFile({ encoding: 'utf8' }))
-        cacheSet(realTarget, { mtimeMs: details.mtimeMs, size: details.size, prepared })
+        // Read at most the size checked above, even if the file grows meanwhile.
+        const buffer = Buffer.alloc(details.size)
+        let total = 0
+        while (total < buffer.length) {
+          const { bytesRead } = await handle.read(buffer, total, buffer.length - total, total)
+          if (bytesRead === 0) break
+          total += bytesRead
+        }
+        prepared = prepareSource(buffer.toString('utf8', 0, total))
+        cacheSet(realTarget, {
+          mtimeMs: details.mtimeMs,
+          size: details.size,
+          weight: details.size + prepared.lines.length * 8,
+          prepared
+        })
       }
     } finally {
       await handle.close()
