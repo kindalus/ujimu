@@ -1,3 +1,10 @@
+import { constants } from 'node:fs'
+import { open, realpath } from 'node:fs/promises'
+import { resolve, sep } from 'node:path'
+import { isUsableCitationSource } from './citations'
+import { toConvertedMarkdownPath } from '../ingestion/detect'
+import { readIngestionState } from '../ingestion/state'
+import type { IngestionSourceRecord } from '../ingestion/types'
 import type { SpecialistRuntime } from '../specialists/schema'
 import {
   normalizeArticleText,
@@ -338,15 +345,133 @@ export function findArticleExcerpt(markdown: string, ref: ParsedArticleRef): Art
   return findArticleInPrepared(prepareSource(markdown), ref)
 }
 
-/** Contract skeleton: fails closed. Does not log; the handler logs from the reason. */
-export async function readSourceExcerpt(
-  _specialist: SpecialistRuntime,
-  _input: ReadSourceExcerptInput
-): Promise<SourceExcerptResult> {
-  return { ok: false, reason: 'not_found' }
+const MAX_CACHE_BYTES = 64 * 1024 * 1024
+
+interface CachedSource {
+  mtimeMs: number
+  size: number
+  prepared: PreparedSource
 }
 
-/** Contract skeleton: empties the converted-index cache between tests. */
+// Keyed by realpath; insertion order is the eviction order (oldest first).
+const preparedCache = new Map<string, CachedSource>()
+let preparedCacheBytes = 0
+
+function cacheGet(path: string, mtimeMs: number, size: number): PreparedSource | undefined {
+  const cached = preparedCache.get(path)
+  return cached && cached.mtimeMs === mtimeMs && cached.size === size ? cached.prepared : undefined
+}
+
+function cacheSet(path: string, entry: CachedSource): void {
+  const previous = preparedCache.get(path)
+  if (previous) {
+    preparedCacheBytes -= previous.size
+    preparedCache.delete(path)
+  }
+  preparedCache.set(path, entry)
+  preparedCacheBytes += entry.size
+  for (const [key, value] of preparedCache) {
+    if (preparedCacheBytes <= MAX_CACHE_BYTES || key === path) break
+    preparedCache.delete(key)
+    preparedCacheBytes -= value.size
+  }
+}
+
+function fail(reason: SourceExcerptFailureReason): SourceExcerptResult {
+  return { ok: false, reason }
+}
+
+function isMissing(error: unknown): boolean {
+  return (error as NodeJS.ErrnoException | undefined)?.code === 'ENOENT'
+}
+
+function findUsableSource(sources: Record<string, IngestionSourceRecord>, sourceFile: string): IngestionSourceRecord | undefined {
+  const wanted = sourceFile.normalize('NFC')
+  return Object.values(sources).find((source) =>
+    isUsableCitationSource(source) && `raw/${source.raw_path}`.normalize('NFC') === wanted
+  )
+}
+
+/**
+ * Reads the cited article of a usable source. Never reads raw/ or wiki/, never
+ * logs: the handler logs from the reason.
+ */
+export async function readSourceExcerpt(
+  specialist: SpecialistRuntime,
+  input: ReadSourceExcerptInput
+): Promise<SourceExcerptResult> {
+  // The reference is checked before any disk access.
+  if (!input.ref) return fail('unsupported_ref')
+
+  let sources: Record<string, IngestionSourceRecord>
+  try {
+    sources = (await readIngestionState(specialist.paths.ingestState)).sources
+  } catch {
+    return fail('state_failed')
+  }
+
+  const source = findUsableSource(sources, input.sourceFile)
+  if (!source) return fail('source_not_usable')
+  const rawPath = source.raw_path
+
+  // Lexical containment first, without touching the disk.
+  const convertedRoot = resolve(specialist.paths.converted)
+  if (rawPath.includes('\0')) return fail('path_outside')
+  const target = resolve(convertedRoot, toConvertedMarkdownPath(rawPath))
+  if (!target.startsWith(convertedRoot + sep)) return fail('path_outside')
+
+  let realTarget: string
+  try {
+    realTarget = await realpath(target)
+    const realRoot = await realpath(convertedRoot)
+    if (!realTarget.startsWith(realRoot + sep)) return fail('path_outside')
+  } catch (error) {
+    return fail(isMissing(error) ? 'converted_missing' : 'read_failed')
+  }
+
+  let prepared: PreparedSource
+  try {
+    const handle = await open(realTarget, constants.O_RDONLY | constants.O_NONBLOCK)
+    try {
+      const details = await handle.stat()
+      if (!details.isFile()) return fail('read_failed')
+      if (details.size > SOURCE_EXCERPT_MAX_BYTES) return fail('too_large')
+      const cached = cacheGet(realTarget, details.mtimeMs, details.size)
+      if (cached) {
+        prepared = cached
+      } else {
+        prepared = prepareSource(await handle.readFile({ encoding: 'utf8' }))
+        cacheSet(realTarget, { mtimeMs: details.mtimeMs, size: details.size, prepared })
+      }
+    } finally {
+      await handle.close()
+    }
+  } catch (error) {
+    return fail(isMissing(error) ? 'converted_missing' : 'read_failed')
+  }
+
+  const result = findArticleInPrepared(prepared, input.ref)
+  if (result.status !== 'found') return fail(result.status)
+
+  const sourceFile = `raw/${rawPath}`.normalize('NFC')
+  const citation = source.ingestion?.citations?.find((candidate) => candidate.source_file.normalize('NFC') === sourceFile)
+  return {
+    ok: true,
+    key: result.key,
+    sourceFile,
+    excerpt: {
+      sourceTitle: citation?.source_title ?? source.title,
+      sourceFile,
+      article: result.key,
+      articleRef: input.articleRef,
+      text: result.text,
+      truncated: result.truncated
+    }
+  }
+}
+
+/** Empties the converted-index cache between tests. */
 export function resetSourceExcerptCacheForTests(): void {
-  // Nothing is cached yet.
+  preparedCache.clear()
+  preparedCacheBytes = 0
 }
