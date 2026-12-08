@@ -96,7 +96,7 @@ Before changing product requirements, roadmap direction, specifications, or othe
 
 - A request is each question sent by the user.
 - Anonymous users are tracked with browser cookies and are limited to 10 requests per day or 40 requests per week.
-- Registered users without a subscription are limited to 20 requests per day and 100 requests per week.
+- Registered users without a subscription are limited to 40 requests per day and 200 requests per week.
 - Subscribed users have no daily limit by default, but have a configurable weekly limit; the initial target is 5000 requests per week.
 - Users with the `admin` role are exempt from chat request quotas.
 - The target post-payment subscription period is quarterly, priced at 50,000.00 AOA per quarter.
