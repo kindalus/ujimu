@@ -3,7 +3,7 @@ import { recordAdminAuditEvent } from '../../../../../utils/admin/audit'
 import { requireAdmin } from '../../../../../utils/admin/guards'
 import { resolveAppConfig } from '../../../../../utils/config'
 import { initializeDatabase } from '../../../../../utils/db'
-import { getWikiIndexer } from '../../../../../utils/ingestion/wiki-index'
+import { buildWikiIndexPayload, getWikiIndexer } from '../../../../../utils/ingestion/wiki-index'
 import { assertSameOriginRequest } from '../../../../../utils/security/request-guards'
 import { getSpecialistById } from '../../../../../utils/specialists/registry'
 
@@ -41,7 +41,7 @@ export default defineEventHandler(async (event) => {
 
   recordAdminAuditEvent(database, { admin, action: 'wiki_index_requested', specialistId: specialist.id })
   setResponseStatus(event, 202)
-  return { status: result.status }
+  return { status: result.status, wiki_index: await buildWikiIndexPayload(specialist, indexer) }
 })
 
 function conflict(code: string, message: string) {
