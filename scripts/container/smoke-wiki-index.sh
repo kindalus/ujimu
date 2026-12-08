@@ -12,6 +12,7 @@ PODMAN="${PODMAN:-podman}"
 COPY_DIR="$(mktemp -d)"
 trap 'rm -rf "$COPY_DIR"' EXIT
 cp -R "${MODEL_DIR}/." "$COPY_DIR/"
+chmod -R a+rX "$COPY_DIR"
 
 "$PODMAN" run --rm --network none \
   -e LLM_WIKI_BATCH_SIZE=4 \
