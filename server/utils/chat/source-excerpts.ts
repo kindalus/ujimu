@@ -84,6 +84,8 @@ export interface PreparedSource {
 function stripComments(text: string): string {
   let out = ''
   let cursor = 0
+  // Once a search for the closing marker fails, no later comment can close either.
+  let closable = true
   while (cursor < text.length) {
     const open = text.indexOf('<!--', cursor)
     if (open < 0) {
@@ -91,11 +93,12 @@ function stripComments(text: string): string {
       break
     }
     out += text.slice(cursor, open)
-    const close = text.indexOf('-->', open + 4)
+    const close = closable ? text.indexOf('-->', open + 4) : -1
     if (close >= 0) {
       cursor = close + 3
       continue
     }
+    closable = false
     // An unterminated comment only reaches the end of its line.
     const lineEnd = text.indexOf('\n', open)
     cursor = lineEnd < 0 ? text.length : lineEnd
@@ -103,49 +106,65 @@ function stripComments(text: string): string {
   return out
 }
 
-function stripImages(text: string): string {
-  const labels = new Set<string>()
+/**
+ * Removes the images of one line. Every search is bounded by the line, and a
+ * failed search for a closing character is remembered, so the work stays linear.
+ */
+function stripImagesFromLine(line: string, labels: Set<string>): string {
+  let nextBang = line.indexOf('![')
+  let nextTag = line.indexOf('<img')
+  if (nextBang < 0 && nextTag < 0) return line
+
   let out = ''
   let cursor = 0
-  while (cursor < text.length) {
-    const open = text.indexOf('![', cursor)
-    const tag = text.indexOf('<img', cursor)
-    const next = [open, tag].filter((index) => index >= 0).sort((a, b) => a - b)[0]
-    if (next === undefined) {
-      out += text.slice(cursor)
+  let noBracket = false
+  let noParenthesis = false
+  let noAngle = false
+  while (cursor < line.length) {
+    if (nextBang >= 0 && nextBang < cursor) nextBang = line.indexOf('![', cursor)
+    if (nextTag >= 0 && nextTag < cursor) nextTag = line.indexOf('<img', cursor)
+    const next = nextBang < 0 ? nextTag : nextTag < 0 ? nextBang : Math.min(nextBang, nextTag)
+    if (next < 0) {
+      out += line.slice(cursor)
       break
     }
-    out += text.slice(cursor, next)
-    if (next === tag) {
-      const close = text.indexOf('>', next)
-      cursor = close < 0 ? text.length : close + 1
+    out += line.slice(cursor, next)
+    if (next === nextTag) {
+      const close = noAngle ? -1 : line.indexOf('>', next)
+      noAngle = close < 0
+      cursor = close < 0 ? line.length : close + 1
       continue
     }
-    const altEnd = text.indexOf(']', next + 2)
-    const lineEnd = text.indexOf('\n', next)
-    if (altEnd < 0 || (lineEnd >= 0 && altEnd > lineEnd)) {
+    const altEnd = noBracket ? -1 : line.indexOf(']', next + 2)
+    if (altEnd < 0) {
+      noBracket = true
       out += '!['
       cursor = next + 2
-      continue
-    }
-    if (text[altEnd + 1] === '(') {
-      const close = text.indexOf(')', altEnd)
-      cursor = close < 0 || (lineEnd >= 0 && close > lineEnd) ? altEnd + 1 : close + 1
-    } else if (text[altEnd + 1] === '[') {
-      const close = text.indexOf(']', altEnd + 2)
-      if (close < 0 || (lineEnd >= 0 && close > lineEnd)) {
+    } else if (line[altEnd + 1] === '(') {
+      const close = noParenthesis ? -1 : line.indexOf(')', altEnd)
+      noParenthesis = close < 0
+      cursor = close < 0 ? altEnd + 1 : close + 1
+    } else if (line[altEnd + 1] === '[') {
+      const close = line.indexOf(']', altEnd + 2)
+      if (close < 0) {
+        noBracket = true
         cursor = altEnd + 1
       } else {
-        labels.add(text.slice(altEnd + 2, close).trim().toLowerCase() || text.slice(next + 2, altEnd).trim().toLowerCase())
+        labels.add(line.slice(altEnd + 2, close).trim().toLowerCase() || line.slice(next + 2, altEnd).trim().toLowerCase())
         cursor = close + 1
       }
     } else {
       cursor = altEnd + 1
     }
   }
-  if (labels.size === 0) return out
   return out
-    .split('\n')
+}
+
+function stripImages(text: string): string {
+  const labels = new Set<string>()
+  const lines = text.split('\n').map((line) => stripImagesFromLine(line, labels))
+  if (labels.size === 0) return lines.join('\n')
+  return lines
     .filter((line) => {
       const trimmed = line.trimStart()
       if (line.length - trimmed.length > 3 || !trimmed.startsWith('[')) return true

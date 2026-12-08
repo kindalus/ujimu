@@ -311,7 +311,9 @@ describe('S4-S14, S37, S38 · findArticleExcerpt', () => {
       comments: `${'<!-- x\n'.repeat(30_000)}${tail}`,
       images: `${'![a](b)\n'.repeat(60_000)}${tail}`,
       tags: `${'<img a>\n'.repeat(60_000)}${tail}`,
-      openImages: `${'![a](\n'.repeat(60_000)}${tail}`
+      openImages: `${'![a](\n'.repeat(60_000)}${tail}`,
+      oneLineImages: `${'![a]('.repeat(60_000)}\n${tail}`,
+      oneLineTags: `${'<img '.repeat(60_000)}\n${tail}`
     }
     for (const [name, markdown] of Object.entries(inputs)) {
       const started = performance.now()
