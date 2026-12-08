@@ -1,12 +1,14 @@
 #!/usr/bin/env node
 import { spawn } from 'node:child_process'
-import { cp, mkdir, mkdtemp, rename, rm, stat } from 'node:fs/promises'
+import { cp, mkdir, mkdtemp, readFile, rename, rm, stat, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 
 const DEFAULT_REPO = 'https://github.com/kindalus/skills.git'
 const DEFAULT_SUBDIR = 'skills/llm-wiki'
 const DEFAULT_DEST = 'config/pi/skills/llm-wiki'
+const REF_FILE = 'config/pi/llm-wiki.ref'
+const REF_MARK = '.ujimu-ref'
 
 const args = new Set(process.argv.slice(2))
 
@@ -34,7 +36,7 @@ function printUsage() {
 Environment:
   UJIMU_LLM_WIKI_SOURCE_DIR  Optional local llm-wiki skill dir, or a repo root containing skills/llm-wiki.
   UJIMU_LLM_WIKI_REPO        Git repository to clone when SOURCE_DIR is not set. Default: ${DEFAULT_REPO}
-  UJIMU_LLM_WIKI_REF         Optional branch, tag, or commit to checkout from the repository.
+  UJIMU_LLM_WIKI_REF         Optional branch, tag, or commit that overrides ${REF_FILE} (the pinned commit).
   UJIMU_LLM_WIKI_SUBDIR      Skill subdirectory inside the repository. Default: ${DEFAULT_SUBDIR}
   UJIMU_LLM_WIKI_DEST_DIR    Destination directory. Default: ${DEFAULT_DEST}`)
 }
@@ -42,21 +44,40 @@ Environment:
 async function syncLlmWiki(options) {
   const destination = resolve(process.env.UJIMU_LLM_WIKI_DEST_DIR || DEFAULT_DEST)
 
+  const useLocalSource = Boolean(process.env.UJIMU_LLM_WIKI_SOURCE_DIR)
+  // Only the git path is pinned; a local source dir keeps no ref and no mark.
+  const ref = useLocalSource ? undefined : await resolveEffectiveRef()
+
   if (options.ifMissing && await pathExists(destination)) {
-    console.log(`llm-wiki skill already exists: ${destination}`)
-    return
+    if (!ref || await readMark(destination) === ref) {
+      console.log(`llm-wiki skill already exists: ${destination}`)
+      return
+    }
   }
 
-  const source = await resolveSourceSkillDir()
+  const source = await resolveSourceSkillDir(ref)
   try {
     await copySkillDirectory(source.dir, destination)
+    if (ref) await writeFile(join(destination, REF_MARK), `${ref}\n`)
     console.log(`llm-wiki skill synced: ${destination}`)
   } finally {
     await source.cleanup()
   }
 }
 
-async function resolveSourceSkillDir() {
+async function resolveEffectiveRef() {
+  const fromEnv = process.env.UJIMU_LLM_WIKI_REF?.trim()
+  if (fromEnv) return fromEnv
+  const fromFile = (await readFile(resolve(REF_FILE), 'utf8').catch(() => '')).trim()
+  if (fromFile) return fromFile
+  throw new Error(`No llm-wiki ref: set UJIMU_LLM_WIKI_REF or pin a commit in ${REF_FILE}.`)
+}
+
+async function readMark(destination) {
+  return (await readFile(join(destination, REF_MARK), 'utf8').catch(() => '')).trim()
+}
+
+async function resolveSourceSkillDir(ref) {
   const subdir = process.env.UJIMU_LLM_WIKI_SUBDIR || DEFAULT_SUBDIR
   const localSource = process.env.UJIMU_LLM_WIKI_SOURCE_DIR
 
@@ -70,7 +91,7 @@ async function resolveSourceSkillDir() {
   try {
     await cloneRepository({
       repo: process.env.UJIMU_LLM_WIKI_REPO || DEFAULT_REPO,
-      ref: process.env.UJIMU_LLM_WIKI_REF,
+      ref,
       cloneDir
     })
     const source = resolve(cloneDir, subdir)
