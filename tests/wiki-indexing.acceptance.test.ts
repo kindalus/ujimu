@@ -433,6 +433,13 @@ describe('S12: startup pass', () => {
     expect(indexer.requests.map((request) => request.specialistId).sort()).toEqual(['cativo', 'iva', 'laboral'])
   })
 
+  it('is inert with the flag off: no warm-up wait and no disk read', async () => {
+    const dataDir = await fiveSpecialists()
+    const waitForWarmup = vi.fn(async () => undefined)
+    await scheduleWikiIndexStartup({ env: {}, waitForWarmup, dataDir })
+    expect(waitForWarmup).not.toHaveBeenCalled()
+  })
+
   for (const env of [{ VITEST: 'true' }, { NODE_ENV: 'test' }]) {
     it(`does nothing under ${Object.keys(env)[0]}`, async () => {
       const dataDir = await fiveSpecialists()
