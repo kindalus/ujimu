@@ -166,6 +166,21 @@ export function readArticleToken(text: string): ArticleToken | null {
   return token
 }
 
+/**
+ * Reads the article token at the very start of a normalised title. A suffix that
+ * is not supported still returns the number, with `supported: false`.
+ */
+export function readLeadingArticleToken(text: string): { number: number; suffix: string | null; supported: boolean } | null {
+  const afterWord = readArticleWordAt(text, 0)
+  if (afterWord < 0) return null
+  const number = readNumber(text, afterWord)
+  if (!number) return null
+  const afterOrdinal = readOrdinal(text, number.end)
+  if (afterOrdinal < 0) return null
+  const suffix = readSuffix(text, afterOrdinal)
+  return { number: number.value, suffix: suffix?.suffix ?? null, supported: suffix !== null }
+}
+
 /** True when, after the token, another ordinal number is not introduced by n.º, número or alínea. */
 function hasFurtherArticleNumbers(text: string, from: number): boolean {
   for (let index = from; index < text.length; index += 1) {
