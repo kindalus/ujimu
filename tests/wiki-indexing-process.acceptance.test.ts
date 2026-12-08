@@ -164,7 +164,7 @@ describe('S7: codes, classification and environment', () => {
 
   it('times out, killing the whole process group', async () => {
     restoreEnv?.()
-    restoreEnv = setEnv({ ...enabledIndexEnv(bundle, dataDir), UJIMU_WIKI_INDEX_TIMEOUT_MS: '100' })
+    restoreEnv = setEnv({ ...enabledIndexEnv(bundle, dataDir), UJIMU_WIKI_INDEX_TIMEOUT_MS: '600' })
     await bundle.setMode('sleep')
     await runOnce()
     expect(await readStateFile(rootOf('iva'))).toMatchObject({ status: 'failed', error_code: 'WIKI_INDEX_TIMEOUT' })
@@ -496,7 +496,8 @@ describe('S24: RSS watchdog', () => {
     restoreEnv?.()
     restoreEnv = setEnv({ ...enabledIndexEnv(bundle, dataDir), UJIMU_WIKI_INDEX_MAX_RSS_MB: '500' })
     await bundle.setMode('sleep')
-    await runOnce({ readRssKb: async () => 600_000, sampleIntervalMs: 20 })
+    // Report the high RSS only once the fake runs its sleep child, so the group kill has something to take down.
+    await runOnce({ readRssKb: async () => ((await fileExists(join(bundle.dir, 'sleep.iva.pid'))) ? 600_000 : 0), sampleIntervalMs: 20 })
     expect(await readStateFile(rootOf('iva'))).toMatchObject({
       status: 'failed', error_code: 'WIKI_INDEX_KILLED', signal: 'SIGKILL', kill_reason: 'rss_limit', peak_rss_mb: 586
     })

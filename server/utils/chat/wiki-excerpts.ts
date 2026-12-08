@@ -240,11 +240,39 @@ function toVector(blob: unknown): Float32Array {
  * Light sync check for the admin: true or false, or null when there is no index. Reads only meta and
  * pages(path, sha256), never sections, never touches the index cache, and never throws.
  */
-export async function getWikiIndexSyncState(_specialistRoot: string): Promise<boolean | null> {
-  throw new Error('getWikiIndexSyncState is not implemented.')
+export async function getWikiIndexSyncState(specialistRoot: string): Promise<boolean | null> {
+  try {
+    const root = resolve(specialistRoot)
+    const path = join(root, 'db', 'wiki-index.sqlite')
+    const file = await stat(path).catch((error: NodeJS.ErrnoException) => {
+      if (error.code === 'ENOENT') return undefined
+      throw error
+    })
+    if (!file) return null
+
+    const pages = new Map<string, { sha256: string }>()
+    const database = new DatabaseSync(path, { readOnly: true, timeout: BUSY_TIMEOUT_MS })
+    try {
+      database.exec('BEGIN')
+      const meta = Object.fromEntries(
+        (database.prepare('SELECT key, value FROM meta').all() as Array<{ key: string; value: string }>)
+          .map(({ key, value }) => [key, value])
+      )
+      if (Object.entries(EXPECTED_META).some(([key, value]) => meta[key] !== value)) return false
+      for (const row of database.prepare('SELECT path, sha256 FROM pages').all() as Array<{ path: string; sha256: string }>) {
+        pages.set(String(row.path), { sha256: String(row.sha256) })
+      }
+      database.exec('COMMIT')
+    } finally {
+      database.close()
+    }
+    return await isInSync(join(root, 'wiki'), pages)
+  } catch {
+    return false
+  }
 }
 
-async function isInSync(wikiDir: string, pages: Map<string, IndexPage>): Promise<boolean> {
+async function isInSync(wikiDir: string, pages: ReadonlyMap<string, { sha256: string }>): Promise<boolean> {
   const files = await listWikiFiles(wikiDir)
   if (files.length !== pages.size) return false
   for (const path of files) {
