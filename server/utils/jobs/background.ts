@@ -9,7 +9,8 @@ import type { PiConversionRunner } from '../ingestion/conversion'
 import type { PiIngestionRunner } from '../ingestion/pi-runner'
 import { scanSpecialistRawSources } from '../ingestion/detect'
 import { runPendingIngestion } from '../ingestion/run'
-import type { WikiIndexRequest } from '../ingestion/wiki-index'
+import { getWikiIndexer, type WikiIndexRequest, type WikiIndexTrigger } from '../ingestion/wiki-index'
+import { writeOperationalEventSafely } from '../ops/logger'
 import { assertSpecialistInitializedWorkspace, createPiSdkSpecialistInitializationRunner, ensureRequiredSpecialistConsultationPolicy, type SpecialistInitializationRunner } from '../specialists/initialization'
 import { loadSpecialistsFromDisk } from '../specialists/loader'
 import { editSpecialist, resetSpecialistWorkspace, rollbackSpecialistCreation } from '../specialists/manager'
@@ -268,10 +269,11 @@ export async function runDueBackgroundJobs(
 
     result.processed += 1
     try {
-      await runBackgroundJob(locked, options)
+      const trigger = await runBackgroundJob(locked, options)
       markJobSucceeded(options.database, locked.id, new Date())
       recordHardResetAudit(options.database, locked, 'completed')
       result.succeeded += 1
+      queueWikiIndex(options, locked, trigger)
     } catch (error) {
       if (await retryAnswerVerificationJob(options.database, locked, error)) {
         result.failed += 1
@@ -282,6 +284,7 @@ export async function runDueBackgroundJobs(
       await markAnswerVerificationJobFailed(options.database, locked, error)
       recordHardResetAudit(options.database, locked, 'failed', error)
       result.failed += 1
+      queueWikiIndex(options, locked, locked.type === 'specialist_ingestion' ? 'ingestion' : locked.type === 'specialist_derivation' ? 'derivation' : undefined)
     }
     if (await promotePendingAnswerVerifications(options.database, new Date())) {
       scheduleDueBackgroundJobs()
@@ -364,17 +367,36 @@ function lockJob(
   return locked?.status === 'running' && locked.locked_by === input.workerId ? locked : undefined
 }
 
+/** Puts a reindex in the queue without awaiting it; a failure never touches the job. */
+function queueWikiIndex(
+  options: RunDueBackgroundJobsOptions,
+  job: BackgroundJobRecord,
+  trigger: WikiIndexTrigger | undefined
+): void {
+  if (!trigger) return
+  const dataDir = options.dataDir ?? resolveAppConfig().dataDir
+  void Promise.resolve()
+    .then(() => (options.wikiIndexer ?? getWikiIndexer()).enqueue({ specialistId: job.specialist_id, dataDir, trigger, full: false }))
+    .catch((error: unknown) => writeOperationalEventSafely({
+      category: 'ingestion',
+      event: 'wiki_index_enqueue_failed',
+      severity: 'warn',
+      specialistId: job.specialist_id,
+      metadata: { trigger, error: error instanceof Error ? error.name : 'unknown' }
+    }, { dataDir }))
+}
+
 async function runBackgroundJob(
   job: BackgroundJobRecord,
   options: RunDueBackgroundJobsOptions
-): Promise<void> {
+): Promise<WikiIndexTrigger | undefined> {
   if (job.type === 'specialist_initialization') {
     await runSpecialistInitializationJob(job, options)
-    return
+    return undefined
   }
   if (job.type === 'specialist_hard_reset') {
     await runSpecialistHardResetJob(job, options)
-    return
+    return undefined
   }
   if (job.type === 'answer_verification') {
     const verification = await import('../analytics/answer-verification')
@@ -393,7 +415,7 @@ async function runBackgroundJob(
       verificationId: verificationJob.verificationId,
       result
     })
-    return
+    return result.repair?.status === 'accepted' ? 'derived_repair' : undefined
   }
   if (job.type === 'specialist_derivation') {
     if (!job.derivation_event_id || !job.derivation_target_path) {
@@ -410,10 +432,11 @@ async function runBackgroundJob(
       eventId: job.derivation_event_id,
       targetPath: job.derivation_target_path
     })
-    return
+    return 'derivation'
   }
 
   await runSpecialistIngestionJob(job, options)
+  return 'ingestion'
 }
 
 async function runSpecialistInitializationJob(
@@ -443,11 +466,14 @@ async function runSpecialistHardResetJob(
   options: RunDueBackgroundJobsOptions
 ): Promise<void> {
   const dataDir = options.dataDir ?? resolveAppConfig().dataDir
+  const indexer = options.wikiIndexer ?? getWikiIndexer()
   try {
+    await indexer.cancel?.(job.specialist_id)
     await editSpecialist(job.specialist_id, { status: 'initializing' }, { dataDir })
     await deleteChatSessionsForSpecialist({ dataDir, specialistId: job.specialist_id })
     purgeSpecialistAssociatedData(options.database, job.specialist_id)
     const specialist = await resetSpecialistWorkspace(job.specialist_id, { dataDir })
+    await indexer.cancel?.(job.specialist_id)
     await (options.initializationRunner ?? createPiSdkSpecialistInitializationRunner()).initializeSpecialist(specialist)
     await ensureRequiredSpecialistConsultationPolicy(specialist)
     await assertSpecialistInitializedWorkspace(specialist)
