@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
-import type { AdminCompaniesResponse, AdminCompanySummary, AdminSessionResponse, AdminSpecialist, AdminSpecialistsResponse, IngestionRunResponse, IngestionSource } from '../../../utils/admin-ui'
+import type { AdminCompaniesResponse, AdminWikiIndex, AdminCompanySummary, AdminSessionResponse, AdminSpecialist, AdminSpecialistsResponse, IngestionRunResponse, IngestionSource } from '../../../utils/admin-ui'
 import { readAdminApiError } from '../../../utils/admin-ui'
 
 const wikiPresets = [
@@ -207,10 +207,52 @@ async function refreshSources(): Promise<void> {
     })
     if (!response.ok) throw new Error(await readAdminApiError(response))
 
-    const payload = (await response.json()) as { sources: IngestionSource[] }
-    replaceSelectedSources(payload.sources)
+    const payload = (await response.json()) as { sources: IngestionSource[]; wiki_index?: AdminWikiIndex }
+    replaceSpecialist({ ...specialist.value!, sources: payload.sources, ...(payload.wiki_index ? { wiki_index: payload.wiki_index } : {}) })
     if (!payload.sources.some((source) => canIngestSource(source) || source.status === 'processing')) ingestionNote.value = ''
     feedback.value = 'Estado actualizado.'
+  })
+}
+
+const wikiIndexSummary = computed(() => {
+  const index = specialist.value?.wiki_index
+  if (!index || index.status === 'disabled') return 'Indexação desactivada neste ambiente'
+  if (index.status === 'queued') return 'Na fila…'
+  if (index.status === 'running') return 'A indexar…'
+  if (index.status === 'failed') return 'A indexação falhou'
+  if (index.status === 'succeeded' && index.last) {
+    return `Índice actualizado em ${new Date(index.last.finished_at).toLocaleString('pt-PT')} · ${index.last.total_pages ?? 0} páginas`
+  }
+  return 'Ainda sem índice'
+})
+
+const wikiIndexSyncLabel = computed(() => {
+  const index = specialist.value?.wiki_index
+  if (!index || index.status === 'disabled' || index.in_sync === null) return ''
+  return index.in_sync ? 'Sincronizado com a wiki' : 'Desactualizado: os excertos estão desligados'
+})
+
+const canRunWikiIndex = computed(() => {
+  const index = specialist.value?.wiki_index
+  const status = specialist.value?.status
+  return Boolean(index && index.status !== 'disabled' && index.status !== 'running' && status !== 'initializing' && status !== 'failed')
+})
+
+async function runWikiIndex(): Promise<void> {
+  if (!specialist.value || !canRunWikiIndex.value) return
+
+  await runAdminAction(async () => {
+    const response = await fetch(`/api/admin/specialists/${encodeURIComponent(specialist.value!.id)}/wiki-index/run`, {
+      method: 'POST'
+    })
+    if (!response.ok) throw new Error(await readAdminApiError(response))
+
+    const payload = (await response.json()) as { status: 'queued' | 'running' }
+    replaceSpecialist({
+      ...specialist.value!,
+      wiki_index: { ...(specialist.value!.wiki_index ?? { in_sync: null }), status: payload.status } as AdminWikiIndex
+    })
+    feedback.value = 'Reindexação pedida. Use Actualizar para acompanhar o estado.'
   })
 }
 
@@ -571,6 +613,20 @@ function canIngestSource(source: IngestionSource): boolean {
         <p v-if="specialist.sources.length === 0" class="adm-sub">Ainda não há fontes carregadas para esta especialidade.</p>
       </div>
       <p class="adm-foot-note">A conversão dos ficheiros é automática e acontece durante a ingestão. «Recarregar» substitui o ficheiro de uma fonte; a fonte fica marcada como substituída até à próxima ingestão.</p>
+    </div>
+
+    <div class="adm-card">
+      <div class="adm-card-toprow">
+        <div>
+          <h2 class="adm-card-title">Índice da wiki</h2>
+          <p class="adm-card-note">{{ wikiIndexSummary }}</p>
+          <p v-if="wikiIndexSyncLabel" class="adm-card-note">{{ wikiIndexSyncLabel }}</p>
+          <p v-if="specialist.wiki_index?.status === 'failed' && specialist.wiki_index.hint" class="adm-src-error">{{ specialist.wiki_index.hint }}</p>
+        </div>
+        <div class="adm-row-actions">
+          <button class="btn btn--ghost btn--xs" type="button" :class="{ 'btn--off': !canRunWikiIndex || pending }" :disabled="!canRunWikiIndex || pending" @click="runWikiIndex">Reindexar wiki</button>
+        </div>
+      </div>
     </div>
 
     <div class="adm-card">

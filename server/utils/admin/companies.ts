@@ -2,7 +2,7 @@ import type { DatabaseSync } from 'node:sqlite'
 import { getCompany, getCorporateSubscription, listCompanyMemberships } from '../companies/repository'
 import { getCompanyQuotaUsage } from '../quota/usage'
 import { getSpecialistRegistry } from '../specialists/registry'
-import { toAdminSpecialistPayload, type AdminSpecialistPayload } from './specialists'
+import { toAdminSpecialistBasePayload, type AdminSpecialistBasePayload } from './specialists'
 
 export interface AdminCompanySummaryPayload {
   id: string
@@ -37,7 +37,7 @@ export interface AdminCompanyDetailPayload {
   admins: Array<{ email: string; userId: string | null }>
   members: Array<{ email: string; userId: string | null }>
   quota: ReturnType<typeof getCompanyQuotaUsage>
-  specialists: AdminSpecialistPayload[]
+  specialists: AdminSpecialistBasePayload[]
 }
 
 interface AdminCompanySummaryRow {
@@ -111,7 +111,7 @@ export async function getAdminCompanyDetailPayload(
   const specialists = await Promise.all(
     snapshot.specialists
       .filter((specialist) => specialist.company_id === companyId)
-      .map(toAdminSpecialistPayload)
+      .map((specialist) => toAdminSpecialistBasePayload(specialist))
   )
 
   return {
