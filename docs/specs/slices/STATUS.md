@@ -139,7 +139,7 @@ Known non-blocking warnings:
 | 79 | [`79-semantic-retrieval-runtime.html`](./79-semantic-retrieval-runtime.html) | `verified` | 2026-09-08 | Hybrid E5 fallback is active in production at 0.92/0.003; 353 tests, typecheck, build, local model/container smoke, AMD64 warm-up, and a real semantic hint passed. |
 | 80 | [`80-wiki-excerpt-search-prompt.html`](./80-wiki-excerpt-search-prompt.html) | `verified` | 2026-11-10 | Transversal. Node search over the llm-wiki index injects the top six wiki excerpts in place of retrieval hints; S1–S15, typecheck, build and the real-model check (three off-topic questions ended in `insufficient_context`) passed. |
 | 82 | [`82-answer-components-protocol.html`](./82-answer-components-protocol.html) | `verified` | 2026-12-06 | Transversal. Clarification and deadline components as validated JSON events behind `UJIMU_ANSWER_COMPONENTS_ENABLED`, stored in `message_components`. S1–S16 green, gate unchanged from base, S17 in Chrome DevTools, S18 real model on an isolated labs copy (9/9, 2/2, no invalid components, clarification on 1 of 2 ambiguous questions), independent review fixes applied. |
-| 83 | [`83-citation-source-excerpt.html`](./83-citation-source-excerpt.html) | `planned` | — | Transversal. Cited articles open a bounded excerpt of the converted source under the chat access rules. |
+| 83 | [`83-citation-source-excerpt.html`](./83-citation-source-excerpt.html) | `grilled` | 2026-12-08 | Transversal. Spec approved (SHA-256 `5dadcba080636b559ab6ddf7e957c79d48cec673d79c3d13ec62f3bb2ee44d95`) after grill, package review, pre-mortem and production structure probes: S1–S39, uniform 404, converted-source cut with law/Code part rules, frozen contract for slice 84. |
 | 84 | [`84-answer-component-analytics.html`](./84-answer-component-analytics.html) | `planned` | — | Transversal; depends on 82 and 83. Question origin, shown components and excerpt opens feed the admin success measures. |
 | 81 | [`81-automatic-wiki-indexing.html`](./81-automatic-wiki-indexing.html) | `planned` | — | Transversal; depends on 80. `uv` and Python in the container reindex after ingestion, derivation and derived repair. |
 
@@ -184,6 +184,14 @@ Architecture decisions, 2026-12-06:
 - The project architecture stays as the baseline.
 
 Plan, 2026-12-06 (proposed): slices 82, 83 and 84, all transversal, run sequentially in that order. Reasons: 82 carries the main risk (model behaviour, shared event protocol, migration) and the clarification click; 83 is independent of 82 but adds a new read surface over sources; 84 measures what 82 and 83 deliver, so it depends on both. Decision, 2026-12-06: the user approved 82 → 83 → 84 and moved slice 81 (automatic wiki indexing) after 84; the table order carries this priority.
+
+Preparation decisions, 2026-12-07 (slices 83, 84 and 81 prepared in parallel at the user's request):
+
+- Order: 83 and 81 are implemented in parallel; 84 follows once 83 is integrated. This replaces the 2026-12-06 order that put 81 after 84.
+- 83: a repeated article number follows the citation's qualifier (law part or Code part; no qualifier goes to the Code part); abuse controls are parse-before-read, a 16 MiB file cap and a heading-index cache, with no per-IP limit; a fixed disclosure line sits under every excerpt; real-data proof runs every benchmark citation on an isolated copy and the owner checks 10 excerpts per specialty against the official PDFs.
+- 84: prepared before 83 is done under a recorded waiver of the just-in-time rule, with a freshness check at admission; excerpt opens are stored as daily totals without visitor or user identity (architecture amended); a clarification on a grounded answer is noise to reduce.
+- 81: the onnxruntime-node CUDA download is skipped as a separate fix (`800896e`); a new `UJIMU_WIKI_INDEX_ENABLED` flag, off by default, with a low-priority, OOM-first child and `--restart=on-failure`; uv only in the build stage (architecture amended). A Linux measurement gave a 1 329 MiB peak against a ~1.1 GiB budget, so the batch size becomes configurable in the llm-wiki skill first and 81 is re-approved after that change.
+- Anonymous quota: the code (10/day, 40/week) is right; AGENTS.md was corrected (`c16f208`).
 
 ## Wiki excerpt context
 
