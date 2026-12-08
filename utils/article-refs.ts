@@ -54,7 +54,7 @@ export function normalizeArticleText(value: string): string {
   let out = ''
   for (let index = 0; index < source.length; index += 1) {
     const char = source[index]!
-    if (char === ' ' || char === ' ') {
+    if (char === '\u00a0' || char === '\u202f') {
       out += ' '
     } else if (char === '\\' && index + 1 < source.length && isAsciiPunctuation(source[index + 1]!)) {
       continue
@@ -67,9 +67,9 @@ export function normalizeArticleText(value: string): string {
   return out.split(/\s+/).filter(Boolean).join(' ').toLowerCase()
 }
 
-/** Lower case, accents removed; used to compare titles and qualifiers. */
+/** Accents removed; used to compare titles and qualifiers. */
 export function stripAccents(value: string): string {
-  return value.normalize('NFD').replace(/[̀-ͯ]/g, '').normalize('NFC')
+  return value.normalize('NFD').replace(/[\u0300-\u036f]/g, '').normalize('NFC')
 }
 
 /** Words of letters only, in order. */
@@ -123,12 +123,21 @@ function readArticleWordAt(text: string, index: number): number {
 
 function readSuffix(text: string, index: number): { suffix: string | null; end: number } | null {
   const first = text[index]
+  // A letter glued to the ordinal («5.ºA») is outside the grammar.
+  if (isLetter(first)) return null
   if (first !== undefined && DASHES.has(first)) {
     const letter = text[index + 1]
+    // A non-ASCII letter or a digit after the dash («5.º-É») is outside the grammar.
+    if (isLetter(letter) && !isAsciiLetter(letter)) return null
+    if (isDigit(letter)) return null
     if (!isAsciiLetter(letter)) return { suffix: null, end: index }
     const after = text[index + 2]
     if (isLetter(after) || isDigit(after)) return null
     return { suffix: letter!.toUpperCase(), end: index + 2 }
+  }
+  // A spaced dash glued to the letter («12.º -A») is outside the grammar.
+  if (first === ' ' && text[index + 1] !== undefined && DASHES.has(text[index + 1]!) && (isLetter(text[index + 2]) || isDigit(text[index + 2]))) {
+    return null
   }
   if (first === ' ' && text[index + 1] !== undefined && DASHES.has(text[index + 1]!) && text[index + 2] === ' ') {
     const letter = text[index + 3]
@@ -144,12 +153,11 @@ function readSuffix(text: string, index: number): { suffix: string | null; end: 
 
 /**
  * Reads the single article token of a normalised text. Returns null when there
- * is no token, several articles, or an unsupported suffix.
+ * is no token, a second article word, or an unsupported suffix.
  */
-export function readArticleToken(text: string): ArticleToken | null {
-  const words = wordsOf(text)
-  if (words.includes('artigos') || words.includes('arts')) return null
-  let token: ArticleToken | null = null
+function readArticleToken(text: string): ArticleToken | null {
+  const words = wordsOf(text).filter((word) => word === 'artigo' || word === 'art' || word === 'artigos')
+  if (words.length > 1 || words.includes('artigos')) return null
   for (let index = 0; index < text.length; index += 1) {
     const afterWord = readArticleWordAt(text, index)
     if (afterWord < 0) continue
@@ -157,13 +165,11 @@ export function readArticleToken(text: string): ArticleToken | null {
     if (!number) continue
     const afterOrdinal = readOrdinal(text, number.end)
     if (afterOrdinal < 0) continue
-    // A second article word makes the reference plural.
-    if (token) return null
     const suffix = readSuffix(text, afterOrdinal)
     if (!suffix) return null
-    token = { number: number.value, suffix: suffix.suffix, end: suffix.end }
+    return { number: number.value, suffix: suffix.suffix, end: suffix.end }
   }
-  return token
+  return null
 }
 
 /**
@@ -213,8 +219,6 @@ export function parseArticleRef(articleRef: string): ParsedArticleRef | null {
   const token = readArticleToken(text)
   if (!token) return null
   if (hasFurtherArticleNumbers(text, token.end)) return null
-  // A reference to a specific wording of the article cannot be located.
-  if (wordsOf(stripAccents(text.slice(token.end))).some((word) => word.startsWith('redac'))) return null
   const target = readTarget(text)
   if (target === 'unsupported') return null
 
