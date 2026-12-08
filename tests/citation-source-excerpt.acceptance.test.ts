@@ -1190,12 +1190,16 @@ describe('S23-S32, S39 · endpoint: access, failures, limits, logs and cache', (
     const harness = await newHarness()
     const specialist = await addSpecialist(harness)
     const convertedPath = await addSource(specialist)
+    // The mtime is pinned, so only the size can tell the two versions apart.
+    const fixedTime = 1_700_000_000
+    await utimes(convertedPath, fixedTime, fixedTime)
 
     const first = await getDefault(harness)
     expect(first.status).toBe(200)
     expect(JSON.stringify(await first.json())).toContain('SENTINELA_A1')
 
     await writeFile(convertedPath, '#### ARTIGO 1.º\nSENTINELA_NOVA com um texto de outro tamanho\n')
+    await utimes(convertedPath, fixedTime, fixedTime)
     const second = await getDefault(harness)
     expect(second.status).toBe(200)
     expect(JSON.stringify(await second.json())).toContain('SENTINELA_NOVA')
