@@ -1524,6 +1524,15 @@ describe('S33 · pages/index.vue sources block', () => {
     expect(page).toContain('renderExcerptToSafeHtml(')
   })
 
+  it('S33 (derivado) · the excerpt key uses the whole normalised reference, so «Artigo 3.º da Lei» and «Artigo 3.º» do not share state', async () => {
+    const page = await readFile(join(process.cwd(), 'pages/index.vue'), 'utf8')
+    const start = page.indexOf('function sourceExcerptKey(')
+    const keyFunction = page.slice(start, page.indexOf('\n}', start))
+    expect(keyFunction).toContain('normalizeArticleText(articleRef)')
+    expect(keyFunction).not.toContain('parseArticleRef(')
+    expect(page).toMatch(/import \{[^}]*normalizeArticleText[^}]*\} from '\.\.\/utils\/article-refs'/)
+  })
+
   it('S33 (derivado) · opening another conversation or specialist clears the open excerpt', async () => {
     const page = await readFile(join(process.cwd(), 'pages/index.vue'), 'utf8')
     expect(page).toMatch(/fromHistory: true,[\s\S]{0,200}\}\)\)\s*openExcerpt\.value = null/)
