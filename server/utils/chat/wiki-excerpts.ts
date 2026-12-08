@@ -236,6 +236,14 @@ function toVector(blob: unknown): Float32Array {
   return vector
 }
 
+/**
+ * Light sync check for the admin: true or false, or null when there is no index. Reads only meta and
+ * pages(path, sha256), never sections, never touches the index cache, and never throws.
+ */
+export async function getWikiIndexSyncState(_specialistRoot: string): Promise<boolean | null> {
+  throw new Error('getWikiIndexSyncState is not implemented.')
+}
+
 async function isInSync(wikiDir: string, pages: Map<string, IndexPage>): Promise<boolean> {
   const files = await listWikiFiles(wikiDir)
   if (files.length !== pages.size) return false

@@ -9,6 +9,7 @@ import type { PiConversionRunner } from '../ingestion/conversion'
 import type { PiIngestionRunner } from '../ingestion/pi-runner'
 import { scanSpecialistRawSources } from '../ingestion/detect'
 import { runPendingIngestion } from '../ingestion/run'
+import type { WikiIndexRequest } from '../ingestion/wiki-index'
 import { assertSpecialistInitializedWorkspace, createPiSdkSpecialistInitializationRunner, ensureRequiredSpecialistConsultationPolicy, type SpecialistInitializationRunner } from '../specialists/initialization'
 import { loadSpecialistsFromDisk } from '../specialists/loader'
 import { editSpecialist, resetSpecialistWorkspace, rollbackSpecialistCreation } from '../specialists/manager'
@@ -58,8 +59,14 @@ export interface AnswerVerificationJobRunner {
   run(job: AnswerVerificationJob): Promise<import('../analytics/answer-verification').AnswerVerificationExecutionResult>
 }
 
+export interface BackgroundWikiIndexer {
+  enqueue(request: WikiIndexRequest): Promise<unknown>
+  cancel?(specialistId: string): Promise<void>
+}
+
 export interface RunDueBackgroundJobsOptions {
   database: DatabaseSync
+  wikiIndexer?: BackgroundWikiIndexer
   dataDir?: string
   piConversionEnabled?: boolean
   piIngestionEnabled?: boolean
