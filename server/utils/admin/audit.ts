@@ -18,6 +18,7 @@ export type AdminAuditAction =
   | 'specialist_hard_reset_requested'
   | 'specialist_hard_reset_completed'
   | 'specialist_hard_reset_failed'
+  | 'wiki_index_requested'
 
 export interface RecordAdminAuditEventInput {
   admin: RequiredAdminSession

@@ -1,6 +1,7 @@
 import { createError, defineEventHandler, getRouterParam } from 'h3'
 import { recordAdminAuditEvent } from '../../../../../utils/admin/audit'
 import { requireAdmin } from '../../../../../utils/admin/guards'
+import { buildWikiIndexPayload } from '../../../../../utils/ingestion/wiki-index'
 import { countSources } from '../../../../../utils/admin/specialists'
 import { initializeDatabase } from '../../../../../utils/db'
 import { scanSpecialistRawSources } from '../../../../../utils/ingestion/detect'
@@ -25,7 +26,7 @@ export default defineEventHandler(async (event) => {
     metadata: { counts }
   })
 
-  return { sources, counts }
+  return { sources, counts, wiki_index: await buildWikiIndexPayload(specialist) }
 })
 
 function getRequiredSpecialistId(event: Parameters<typeof getRouterParam>[0]): string {

@@ -2,6 +2,7 @@ import { createError, defineEventHandler, getRequestHeader, getRouterParam, read
 import { recordAdminAuditEvent } from '../../../utils/admin/audit'
 import { requireAdmin } from '../../../utils/admin/guards'
 import { initializeDatabase } from '../../../utils/db'
+import { cancelWikiIndex } from '../../../utils/ingestion/wiki-index'
 import { deleteSpecialist, SpecialistOperationError } from '../../../utils/specialists/manager'
 import { SpecialistConfigError } from '../../../utils/specialists/schema'
 
@@ -17,7 +18,9 @@ export default defineEventHandler(async (event) => {
       throw createError({ statusCode: 400, statusMessage: 'Specialist confirmation does not match' })
     }
 
+    await cancelWikiIndex(specialistId)
     const deleted = await deleteSpecialist(specialistId)
+    await cancelWikiIndex(specialistId)
     recordAdminAuditEvent(database, {
       admin,
       action: 'specialist_deleted',

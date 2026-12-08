@@ -20,6 +20,23 @@ RUN npm ci
 
 COPY . .
 RUN npm run build
+# Fails the build when the pinned llm-wiki indexer no longer matches what Ujimu reads and installs.
+RUN node scripts/check-llm-wiki-index.mjs config/pi/skills/llm-wiki server/utils/chat/wiki-excerpts.ts config/llm-wiki-index/requirements.txt
+
+FROM node:26-trixie-slim AS wiki-index
+
+# uv is a build-time tool only; the runtime calls the venv Python directly.
+COPY --from=ghcr.io/astral-sh/uv:0.13.13@sha256:b22461f453ec935bce4a4c3f81f6a0b108868936a28d19ba268187a561bb27af /uv /bin/
+ENV UV_PYTHON_DOWNLOADS=0
+ENV UV_COMPILE_BYTECODE=1
+
+RUN apt-get update \
+  && apt-get install -y --no-install-recommends python3 \
+  && rm -rf /var/lib/apt/lists/*
+
+COPY config/llm-wiki-index/requirements.txt /tmp/llm-wiki-index-requirements.txt
+RUN uv venv --python /usr/bin/python3 /opt/llm-wiki-index \
+  && uv pip install --require-hashes --no-cache --python /opt/llm-wiki-index/bin/python -r /tmp/llm-wiki-index-requirements.txt
 
 FROM node:26-trixie-slim AS runtime
 
@@ -53,8 +70,13 @@ WORKDIR /app
 
 COPY --from=build --chown=ujimu:ujimu /app/.output ./.output
 COPY --from=build --chown=ujimu:ujimu /app/config ./config
+COPY --from=wiki-index /opt/llm-wiki-index /opt/llm-wiki-index
+ENV UJIMU_WIKI_INDEX_PYTHON=/opt/llm-wiki-index/bin/python
 
 USER ujimu
+
+# The venv must import as the runtime user, on the Python minor it was built for.
+RUN /opt/llm-wiki-index/bin/python -I -c "import sys, numpy, onnxruntime, tokenizers, sqlite_vec; assert sys.version_info[:2]==(3,13)"
 
 EXPOSE 3000
 

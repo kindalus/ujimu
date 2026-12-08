@@ -2,6 +2,7 @@ import { extname, join } from 'node:path'
 import type { DatabaseSync } from 'node:sqlite'
 import type { NormalizedSpecialistSeoConfig, SpecialistRuntime, SpecialistStatus } from '../specialists/schema'
 import { readIngestionState } from '../ingestion/state'
+import { buildWikiIndexPayload, type WikiIndexAdminPayload } from '../ingestion/wiki-index'
 import { listAgentSessionLogs, type AgentSessionLogSummary } from '../agents/logs'
 import { resolveAppConfig } from '../config'
 import type { IngestionSourceRecord } from '../ingestion/types'
@@ -32,7 +33,7 @@ const COMPATIBLE_UPLOAD_CONTENT_TYPES: Record<string, Set<string>> = {
   '.xlsx': new Set(['application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', 'application/octet-stream'])
 }
 
-export interface AdminSpecialistPayload {
+export interface AdminSpecialistBasePayload {
   id: string
   name: string
   description: string
@@ -45,6 +46,10 @@ export interface AdminSpecialistPayload {
   seo: NormalizedSpecialistSeoConfig
   sources: IngestionSourceRecord[]
   agent_logs: AgentSessionLogSummary[]
+}
+
+export interface AdminSpecialistPayload extends AdminSpecialistBasePayload {
+  wiki_index: WikiIndexAdminPayload
 }
 
 export interface AdminFailedInitializationPayload {
@@ -67,6 +72,15 @@ export interface SourceStatusCounts {
 export async function toAdminSpecialistPayload(
   specialist: SpecialistRuntime
 ): Promise<AdminSpecialistPayload> {
+  return {
+    ...(await toAdminSpecialistBasePayload(specialist)),
+    wiki_index: await buildWikiIndexPayload(specialist)
+  }
+}
+
+export async function toAdminSpecialistBasePayload(
+  specialist: SpecialistRuntime
+): Promise<AdminSpecialistBasePayload> {
   return {
     id: specialist.id,
     name: specialist.name,

@@ -186,9 +186,15 @@ function getFeatureExtractor(): Promise<FeatureExtractor> {
   return extractorPromise
 }
 
+/** Model directory under the data dir, shared with the wiki indexer. */
+export function modelDir(dataDir: string): string {
+  return join(dataDir, 'models', 'transformers', 'Xenova', 'multilingual-e5-small')
+}
+
 async function loadFeatureExtractor(): Promise<FeatureExtractor> {
-  const cacheDir = join(resolveAppConfig().dataDir, 'models', 'transformers')
-  const weightsPath = join(cacheDir, MODEL_ID, 'onnx', `model_${MODEL_DTYPE}.onnx`)
+  const dataDir = resolveAppConfig().dataDir
+  const cacheDir = join(dataDir, 'models', 'transformers')
+  const weightsPath = join(modelDir(dataDir), 'onnx', `model_${MODEL_DTYPE}.onnx`)
   if (await sha256File(weightsPath) !== MODEL_WEIGHTS_SHA256) {
     throw new Error('Semantic retrieval model weights failed integrity validation.')
   }

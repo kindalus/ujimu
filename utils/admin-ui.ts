@@ -66,6 +66,14 @@ export interface AdminSpecialist {
   seo: AdminSpecialistSeo
   sources: IngestionSource[]
   agent_logs: AgentSessionLogSummary[]
+  wiki_index?: AdminWikiIndex
+}
+
+export interface AdminWikiIndex {
+  status: 'disabled' | 'none' | 'queued' | 'running' | 'succeeded' | 'failed'
+  last?: { status: 'succeeded' | 'failed'; finished_at: string; total_pages?: number; error_code?: string }
+  in_sync: boolean | null
+  hint?: string
 }
 
 export interface AdminFailedInitialization {

@@ -81,5 +81,6 @@ create_container() {
     -p "${HOST_PORT}:${CONTAINER_PORT}" \
     -v "${UJIMU_HOST_PI_DIR}:/home/ujimu/.config/ujimu:Z" \
     -v "${UJIMU_HOST_DATA_DIR}:/home/ujimu/.local/share/ujimu:Z" \
+    --restart=on-failure \
     "$UJIMU_IMAGE"
 }
