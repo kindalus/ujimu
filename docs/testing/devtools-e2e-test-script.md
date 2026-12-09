@@ -113,6 +113,8 @@ Mark content-gap candidates as reviewed. Reviewed candidates should disappear un
 
 Check monthly visitor analytics with anonymous, registered, and returning visitor signals. The admin panel should report a distinct visitor count based on the combined first-party signals, expose progress toward the MVP target of 50 distinct monthly visitors where the product surfaces that target, and avoid using analytics data as an answer-grounding source.
 
+Verify answer component analytics from both the public chat and the admin analytics view. Clicking a clarification option should send `origin: 'clarification'` in `POST /api/chat` while a typed question omits `origin`; in `/admin/analytics`, the «Componentes nas respostas» card should show current and previous 30-day window dates and component measures, recent and multi-source question rows should mark clarification-origin entries with «clique em opção», and non-admin source excerpt opens and failures should increment identity-free daily counters while admin sessions skip them.
+
 Review admin audit events for specialist creation, updates, uploads, reloads, conversion runs, ingestion runs, prompt changes, and deletion. Audit metadata should contain safe counts, identifiers, and error codes, but not source contents, prompts, answers, OTP codes, cookies, JWTs, provider credentials, or raw personal contact values.
 
 If database migrations are part of the test deployment, start from an older test database snapshot and run the current app. Migrations should complete or fail clearly before serving traffic, preserve existing specialist, subscription, quota, and conversation records, and report safe migration status through admin readiness only.
@@ -173,7 +175,7 @@ Use this matrix after each run to confirm that every core feature family was tou
 | Authentication substitutes | 2, 3, 5 | Seeded session, fake email OTP, fake mobile OTP, provider-adapter switching, expired/reused OTP rejection, and non-admin/admin roles are exercised without external providers. |
 | Billing substitutes | 2, 4, 5 | Mock checkout, Appy Pay-style methods, VISA/Stripe-path checks, mock webhook confirmation, and missing/invalid secret rejection are exercised without external providers. |
 | Advertising for unsubscribed users | 2, 4, 5 | Anonymous and unsubscribed ad placements are checked for safe sizing and non-interference with answers, citations, and subscription flows. |
-| Analytics and content gaps | 2, 3, 4 | Answered, insufficient-context, repeated, reviewed, post-review recurrence, and monthly visitor target reporting states are exercised. |
+| Analytics and content gaps | 2, 3, 4 | Answered, insufficient-context, repeated, reviewed, post-review recurrence, monthly visitor target reporting, answer component measures (current/previous 30-day windows and clarification-origin markers), and identity-free daily excerpt counters are exercised. |
 | Audit trail and operational logs | 1, 4, 5 | Admin audit, prompt-change audit, sanitized operational log, and absence of sensitive payloads are verified. |
 | Health/readiness/migrations/security headers | 4, 5, 1 | Public health, admin readiness, migration status, and baseline page headers are verified. |
 | Session, cookie, and CSRF hardening | 2, 3, 5 | Session cookies, browser-visible auth state, and CSRF rejection for state-changing requests are checked. |

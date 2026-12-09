@@ -348,7 +348,7 @@ describe('answer components acceptance (slice 82)', () => {
       expect(page).toContain('components: message.components ?? []')
       expect(page).toContain('aria-label="Opções de clarificação"')
       expect(page).toContain('Prazos')
-      expect(page).toContain('startQuestion(option)')
+      expect(page).toContain("startQuestion(option, { origin: 'clarification' })")
       expect(page).not.toMatch(/v-html="[^"]*component/)
       expect(page).not.toContain('<UIcon')
       expect(page).not.toContain('i-lucide')
