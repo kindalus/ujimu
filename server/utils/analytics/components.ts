@@ -1,7 +1,14 @@
 import type { DatabaseSync } from 'node:sqlite'
+import {
+  createEmptyComponentMeasuresWindow,
+  type ComponentMeasures,
+  type ComponentMeasuresWindow
+} from '../../../utils/admin-ui'
 import { isAdminUser } from '../admin/guards'
 import type { ChatQuestionOrigin } from '../chat/request'
 import type { SourceExcerptFailureReason } from '../chat/source-excerpts'
+
+export type { ComponentMeasures, ComponentMeasuresWindow }
 
 export type SourceExcerptFailureCategory =
   | 'unsupported_ref'
@@ -40,39 +47,6 @@ export interface SummarizeComponentMeasuresInput {
   specialistId: string
   now?: Date
   env?: Record<string, string | undefined>
-}
-
-export interface ComponentMeasuresWindow {
-  since: string
-  until: string
-  questions: number
-  unrecorded: number
-  componentsOff: number
-  typedQuestions: number
-  clarificationQuestions: number
-  answered: number
-  answeredMeasured: number
-  answeredWithClarification: number
-  insufficientContext: number
-  insufficientMeasured: number
-  insufficientWithClarification: number
-  clarificationsShown: number
-  clarificationsClicked: number
-  pairedClicks: number
-  unpairedClicks: number
-  deadEndsResolved: number
-  clarificationDeadEnds: number
-  answersWithDeadlines: number
-  receivedComponents: number
-  invalidComponents: number
-  excerptOpens: number
-  excerptFailures: Record<string, number>
-}
-
-export interface ComponentMeasures {
-  windowDays: 30
-  current: ComponentMeasuresWindow
-  previous: ComponentMeasuresWindow
 }
 
 function utcDay(now?: Date): string {
@@ -124,35 +98,6 @@ interface QuestionMeasureRow {
   invalid_components: number | null
 }
 
-function createEmptyWindow(since: string, until: string): ComponentMeasuresWindow {
-  return {
-    since,
-    until,
-    questions: 0,
-    unrecorded: 0,
-    componentsOff: 0,
-    typedQuestions: 0,
-    clarificationQuestions: 0,
-    answered: 0,
-    answeredMeasured: 0,
-    answeredWithClarification: 0,
-    insufficientContext: 0,
-    insufficientMeasured: 0,
-    insufficientWithClarification: 0,
-    clarificationsShown: 0,
-    clarificationsClicked: 0,
-    pairedClicks: 0,
-    unpairedClicks: 0,
-    deadEndsResolved: 0,
-    clarificationDeadEnds: 0,
-    answersWithDeadlines: 0,
-    receivedComponents: 0,
-    invalidComponents: 0,
-    excerptOpens: 0,
-    excerptFailures: {}
-  }
-}
-
 function within30Min(earlier: QuestionMeasureRow, later: QuestionMeasureRow): boolean {
   const delta = Date.parse(later.occurred_at) - Date.parse(earlier.occurred_at)
   return delta >= 0 && delta <= THIRTY_MINUTES_MS
@@ -170,8 +115,8 @@ export function summarizeComponentMeasures(
   const previousSince = new Date(now.getTime() - 2 * THIRTY_DAYS_MS).toISOString()
   const scanSince = new Date(now.getTime() - 2 * THIRTY_DAYS_MS - THIRTY_MINUTES_MS).toISOString()
 
-  const current = createEmptyWindow(currentSince, currentUntil)
-  const previous = createEmptyWindow(previousSince, previousUntil)
+  const current = createEmptyComponentMeasuresWindow(currentSince, currentUntil)
+  const previous = createEmptyComponentMeasuresWindow(previousSince, previousUntil)
 
   const allRows = database
     .prepare(
@@ -293,11 +238,8 @@ export function summarizeComponentMeasures(
     .all(input.specialistId, previousSinceDay, currentUntilDay) as Array<{ day: string; opens: number }>
 
   for (const row of openRows) {
-    if (row.day >= currentSinceDay && row.day <= currentUntilDay) {
-      current.excerptOpens += row.opens
-    } else if (row.day >= previousSinceDay && row.day < currentSinceDay) {
-      previous.excerptOpens += row.opens
-    }
+    const target = row.day >= currentSinceDay ? current : previous
+    target.excerptOpens += row.opens
   }
 
   const failureRows = database
@@ -309,12 +251,8 @@ export function summarizeComponentMeasures(
     .all(input.specialistId, previousSinceDay, currentUntilDay) as Array<{ reason: string; day: string; failures: number }>
 
   for (const row of failureRows) {
-    if (row.failures <= 0) continue
-    if (row.day >= currentSinceDay && row.day <= currentUntilDay) {
-      current.excerptFailures[row.reason] = (current.excerptFailures[row.reason] ?? 0) + row.failures
-    } else if (row.day >= previousSinceDay && row.day < currentSinceDay) {
-      previous.excerptFailures[row.reason] = (previous.excerptFailures[row.reason] ?? 0) + row.failures
-    }
+    const target = row.day >= currentSinceDay ? current : previous
+    target.excerptFailures[row.reason] = (target.excerptFailures[row.reason] ?? 0) + row.failures
   }
 
   return {

@@ -27,7 +27,7 @@ import { createSpecialist } from '../server/utils/specialists/manager'
 import { getSpecialistById, resetSpecialistRegistryForTests } from '../server/utils/specialists/registry'
 import type { SpecialistRuntime } from '../server/utils/specialists/schema'
 import {
-  combineComponentMeasures, formatMeasureRate,
+  combineComponentMeasures, createEmptyComponentMeasuresWindow, formatMeasureRate,
   type ComponentMeasures, type ComponentMeasuresWindow, type QuestionAnalyticsResponse
 } from '../utils/admin-ui'
 
@@ -741,10 +741,5 @@ function seedDeletionCounters(db: DatabaseSync): void {
 }
 
 function makeWindow(since: string, until: string, overrides: Partial<ComponentMeasuresWindow> = {}): ComponentMeasuresWindow {
-  return {
-    since, until, questions: 0, unrecorded: 0, componentsOff: 0, typedQuestions: 0, clarificationQuestions: 0,
-    answered: 0, answeredMeasured: 0, answeredWithClarification: 0, insufficientContext: 0, insufficientMeasured: 0, insufficientWithClarification: 0,
-    clarificationsShown: 0, clarificationsClicked: 0, pairedClicks: 0, unpairedClicks: 0, deadEndsResolved: 0, clarificationDeadEnds: 0,
-    answersWithDeadlines: 0, receivedComponents: 0, invalidComponents: 0, excerptOpens: 0, excerptFailures: {}, ...overrides
-  }
+  return { ...createEmptyComponentMeasuresWindow(since, until), ...overrides }
 }

@@ -211,76 +211,38 @@ export interface ComponentMeasures {
   previous: ComponentMeasuresWindow
 }
 
+const COMPONENT_MEASURE_COUNT_KEYS = [
+  'questions', 'unrecorded', 'componentsOff', 'typedQuestions', 'clarificationQuestions',
+  'answered', 'answeredMeasured', 'answeredWithClarification',
+  'insufficientContext', 'insufficientMeasured', 'insufficientWithClarification',
+  'clarificationsShown', 'clarificationsClicked', 'pairedClicks', 'unpairedClicks',
+  'deadEndsResolved', 'clarificationDeadEnds', 'answersWithDeadlines',
+  'receivedComponents', 'invalidComponents', 'excerptOpens'
+] as const
+
+export function createEmptyComponentMeasuresWindow(since: string, until: string): ComponentMeasuresWindow {
+  const window = { since, until, excerptFailures: {} } as ComponentMeasuresWindow
+  for (const key of COMPONENT_MEASURE_COUNT_KEYS) window[key] = 0
+  return window
+}
+
 function combineComponentMeasuresWindow(windows: ComponentMeasuresWindow[]): ComponentMeasuresWindow {
   const first = windows[0]!
-  const combined: ComponentMeasuresWindow = {
-    since: first.since,
-    until: first.until,
-    questions: 0,
-    unrecorded: 0,
-    componentsOff: 0,
-    typedQuestions: 0,
-    clarificationQuestions: 0,
-    answered: 0,
-    answeredMeasured: 0,
-    answeredWithClarification: 0,
-    insufficientContext: 0,
-    insufficientMeasured: 0,
-    insufficientWithClarification: 0,
-    clarificationsShown: 0,
-    clarificationsClicked: 0,
-    pairedClicks: 0,
-    unpairedClicks: 0,
-    deadEndsResolved: 0,
-    clarificationDeadEnds: 0,
-    answersWithDeadlines: 0,
-    receivedComponents: 0,
-    invalidComponents: 0,
-    excerptOpens: 0,
-    excerptFailures: {}
-  }
-
+  const combined = createEmptyComponentMeasuresWindow(first.since, first.until)
   for (const w of windows) {
     if (w.since < combined.since) combined.since = w.since
     if (w.until > combined.until) combined.until = w.until
-    combined.questions += w.questions
-    combined.unrecorded += w.unrecorded
-    combined.componentsOff += w.componentsOff
-    combined.typedQuestions += w.typedQuestions
-    combined.clarificationQuestions += w.clarificationQuestions
-    combined.answered += w.answered
-    combined.answeredMeasured += w.answeredMeasured
-    combined.answeredWithClarification += w.answeredWithClarification
-    combined.insufficientContext += w.insufficientContext
-    combined.insufficientMeasured += w.insufficientMeasured
-    combined.insufficientWithClarification += w.insufficientWithClarification
-    combined.clarificationsShown += w.clarificationsShown
-    combined.clarificationsClicked += w.clarificationsClicked
-    combined.pairedClicks += w.pairedClicks
-    combined.unpairedClicks += w.unpairedClicks
-    combined.deadEndsResolved += w.deadEndsResolved
-    combined.clarificationDeadEnds += w.clarificationDeadEnds
-    combined.answersWithDeadlines += w.answersWithDeadlines
-    combined.receivedComponents += w.receivedComponents
-    combined.invalidComponents += w.invalidComponents
-    combined.excerptOpens += w.excerptOpens
+    for (const key of COMPONENT_MEASURE_COUNT_KEYS) combined[key] += w[key]
     for (const [reason, count] of Object.entries(w.excerptFailures)) {
-      if (count > 0) {
-        combined.excerptFailures[reason] = (combined.excerptFailures[reason] ?? 0) + count
-      }
+      combined.excerptFailures[reason] = (combined.excerptFailures[reason] ?? 0) + count
     }
   }
-
   return combined
 }
 
 export function combineComponentMeasures(list: Array<ComponentMeasures | null | undefined>): ComponentMeasures | null {
-  if (list.length === 0) return null
-  const valid: ComponentMeasures[] = []
-  for (const item of list) {
-    if (!item) return null
-    valid.push(item)
-  }
+  if (list.length === 0 || list.some((item) => !item)) return null
+  const valid = list as ComponentMeasures[]
   return {
     windowDays: 30,
     current: combineComponentMeasuresWindow(valid.map((item) => item.current)),

@@ -237,9 +237,7 @@ const EXCERPT_FAILURE_LABELS: Record<string, string> = {
 }
 
 function formatExcerptFailures(failures: Record<string, number>): string {
-  const entries = Object.entries(failures)
-    .filter(([, count]) => count > 0)
-    .sort(([left], [right]) => left.localeCompare(right))
+  const entries = Object.entries(failures).sort(([left], [right]) => left.localeCompare(right))
   if (entries.length === 0) return '0'
   return entries
     .map(([reason, count]) => `${EXCERPT_FAILURE_LABELS[reason] ?? reason}: ${count.toLocaleString('pt-PT')}`)
