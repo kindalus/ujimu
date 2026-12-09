@@ -152,6 +152,7 @@ export interface RecentQuestionAnalytics {
   occurredAt: string
   userTimezone: string
   consultedDocumentCount: number
+  origin?: 'typed' | 'clarification' | null
 }
 
 export interface MultiSourceQuestion {
@@ -160,6 +161,7 @@ export interface MultiSourceQuestion {
   questionText: string
   occurredAt: string
   consultedDocumentCount: number
+  origin?: 'typed' | 'clarification' | null
   decision: 'ignored' | 'derived' | null
   job: {
     id: string
@@ -173,6 +175,48 @@ export interface QuestionAnalyticsResponse {
   candidates: ContentGapCandidate[]
   recentQuestions: RecentQuestionAnalytics[]
   multiSourceQuestions: MultiSourceQuestion[]
+  componentMeasures?: ComponentMeasures | null
+}
+
+export interface ComponentMeasuresWindow {
+  since: string
+  until: string
+  questions: number
+  unrecorded: number
+  componentsOff: number
+  typedQuestions: number
+  clarificationQuestions: number
+  answered: number
+  answeredMeasured: number
+  answeredWithClarification: number
+  insufficientContext: number
+  insufficientMeasured: number
+  insufficientWithClarification: number
+  clarificationsShown: number
+  clarificationsClicked: number
+  pairedClicks: number
+  unpairedClicks: number
+  deadEndsResolved: number
+  clarificationDeadEnds: number
+  answersWithDeadlines: number
+  receivedComponents: number
+  invalidComponents: number
+  excerptOpens: number
+  excerptFailures: Record<string, number>
+}
+
+export interface ComponentMeasures {
+  windowDays: 30
+  current: ComponentMeasuresWindow
+  previous: ComponentMeasuresWindow
+}
+
+export function combineComponentMeasures(_list: Array<ComponentMeasures | null | undefined>): ComponentMeasures | null {
+  throw new Error('NotImplemented')
+}
+
+export function formatMeasureRate(_numerator: number, _denominator: number): string {
+  throw new Error('NotImplemented')
 }
 
 export interface AdminReadinessResponse {

@@ -1,6 +1,9 @@
+export type ChatQuestionOrigin = 'typed' | 'clarification'
+
 export interface ValidatedChatRequest {
   specialistId: string
   question: string
+  origin?: ChatQuestionOrigin
   clientTimezone?: string
   conversationId?: string
   replaceFromMessageId?: string

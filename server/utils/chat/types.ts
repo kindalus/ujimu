@@ -58,6 +58,8 @@ export type ChatRunnerStreamEvent =
       consultedDocuments?: string[]
       /** Wiki files read during the answer; equal to consultedDocuments when absent. */
       readDocuments?: string[]
+      /** Count of invalid or unreadable component lines emitted while answer components were enabled. */
+      invalidComponents?: number
     }
 
 export interface ChatConversationContextMessage {

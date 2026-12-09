@@ -2,12 +2,19 @@ import { createHash, randomUUID } from 'node:crypto'
 import type { DatabaseSync } from 'node:sqlite'
 import { normalizeTimezone } from '../quota/time'
 
+import type { ChatQuestionOrigin } from '../chat/request'
+
 export type QuestionAnalyticsOutcome = 'answered' | 'insufficient_context'
 
 export interface RecordQuestionAnalyticsInput {
   specialistId: string
   outcome: QuestionAnalyticsOutcome
   question: string
+  origin?: ChatQuestionOrigin | null
+  shownClarification?: boolean | null
+  shownDeadlines?: boolean | null
+  receivedComponents?: number | null
+  invalidComponents?: number | null
   userTimezone?: string
   visitorId?: string
   userId?: string
@@ -57,6 +64,7 @@ export interface RecentQuestionAnalyticsEvent {
   occurredAt: string
   userTimezone: string
   consultedDocumentCount: number
+  origin?: ChatQuestionOrigin | null
 }
 
 export interface ListQuestionAnalyticsInput {
@@ -72,6 +80,7 @@ export interface MultiSourceQuestionEvent {
   questionText: string
   occurredAt: string
   consultedDocumentCount: number
+  origin?: ChatQuestionOrigin | null
   decision: 'ignored' | 'derived' | null
   job: {
     id: string
