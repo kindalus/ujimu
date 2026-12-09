@@ -10,6 +10,8 @@ import { copyTextToClipboard, formatAssistantResponseForClipboard } from '../uti
 import { formatChatResponseMetrics } from '../utils/chat-metrics'
 import type { ChatResponseMetrics } from '../utils/chat-metrics'
 import { renderMarkdownToSafeHtml } from '../utils/markdown'
+import { renderExcerptToSafeHtml } from '../utils/markdown'
+import { normalizeArticleText, parseArticleRef } from '../utils/article-refs'
 
 interface PublicSpecialist {
   id: string
@@ -142,6 +144,8 @@ interface ChatMessage {
   grounded?: boolean
   historyMessageId?: string
   responseMetrics?: ChatResponseMetrics
+  /** True for messages loaded from the history: their sources open at the current version. */
+  fromHistory?: boolean
   status: 'streaming' | 'done' | 'error'
   statusMessage?: string
 }
@@ -153,6 +157,16 @@ interface ChatUiTextPart {
 
 interface ChatUiMessage extends ChatMessage {
   parts: ChatUiTextPart[]
+}
+
+interface SourceExcerptView {
+  /** message id · citation index · normalised reference */
+  key: string
+  /** message id · citation index */
+  citationKey: string
+  status: 'loading' | 'found' | 'unavailable'
+  html: string
+  truncated: boolean
 }
 
 interface QueuedQuestion {
@@ -192,6 +206,10 @@ const specialistSelectorRef = ref<HTMLElement | null>(null)
 const question = ref('')
 const questionTextarea = ref<HTMLTextAreaElement | null>(null)
 const messages = ref<ChatMessage[]>([])
+const openExcerpt = ref<SourceExcerptView | null>(null)
+// Only 200 and 404 are kept, per message, citation index and article; network errors retry.
+const sourceExcerptResults = new Map<string, Pick<SourceExcerptView, 'status' | 'html' | 'truncated'>>()
+let sourceExcerptRequestId = 0
 const queuedQuestions = ref<QueuedQuestion[]>([])
 const activeConversationId = ref('')
 const activeConversationTitle = ref('')
@@ -294,6 +312,9 @@ watch(completedAssistantResponseCount, (count) => {
   inlineAdSchedule.value = extendInlineAdSchedule(inlineAdSchedule.value, count)
 })
 
+watch(selectedSpecialistId, () => {
+  openExcerpt.value = null
+})
 watch(question, () => {
   void nextTick(resizeQuestionTextarea)
 })
@@ -417,8 +438,10 @@ async function openConversation(conversationId: string): Promise<boolean> {
       citations: message.citations,
       components: message.components ?? [],
       grounded: message.grounded,
+      fromHistory: true,
       status: 'done'
     }))
+    openExcerpt.value = null
     queuedQuestions.value = []
     question.value = ''
     editingMessageId.value = ''
@@ -523,6 +546,57 @@ async function copyUserQuestion(message: ChatUiMessage): Promise<void> {
     copyErrorMessageId.value = message.id
     copyErrorMessage.value = 'Não foi possível copiar a pergunta.'
   }
+}
+
+function sourceExcerptCitationKey(message: ChatUiMessage, citationIndex: number): string {
+  return `${message.id}·${citationIndex}`
+}
+
+function sourceExcerptKey(message: ChatUiMessage, citationIndex: number, articleRef: string): string {
+  return `${sourceExcerptCitationKey(message, citationIndex)}·${normalizeArticleText(articleRef)}`
+}
+
+function isSourceExcerptOpen(message: ChatUiMessage, citationIndex: number, articleRef: string): boolean {
+  return openExcerpt.value?.key === sourceExcerptKey(message, citationIndex, articleRef)
+}
+
+// Every click first supersedes the response still in flight.
+async function toggleSourceExcerpt(
+  message: ChatUiMessage,
+  citationIndex: number,
+  citation: ChatCitation,
+  articleRef: string
+): Promise<void> {
+  sourceExcerptRequestId += 1
+  const requestId = sourceExcerptRequestId
+  const key = sourceExcerptKey(message, citationIndex, articleRef)
+  if (openExcerpt.value?.key === key) {
+    openExcerpt.value = null
+    return
+  }
+
+  const base = { key, citationKey: sourceExcerptCitationKey(message, citationIndex) }
+  const cached = sourceExcerptResults.get(key)
+  if (cached) {
+    openExcerpt.value = { ...base, ...cached }
+    return
+  }
+
+  openExcerpt.value = { ...base, status: 'loading', html: '', truncated: false }
+  let result: Pick<SourceExcerptView, 'status' | 'html' | 'truncated'> = { status: 'unavailable', html: '', truncated: false }
+  try {
+    const response = await fetch(`/api/specialists/${encodeURIComponent(selectedSpecialistId.value)}/source-excerpt?sourceFile=${encodeURIComponent(citation.sourceFile ?? '')}&articleRef=${encodeURIComponent(articleRef)}`)
+    if (response.ok) {
+      const payload = (await response.json()) as { excerpt: { text: string; truncated: boolean } }
+      result = { status: 'found', html: renderExcerptToSafeHtml(payload.excerpt.text), truncated: payload.excerpt.truncated }
+      sourceExcerptResults.set(key, result)
+    } else if (response.status === 404) {
+      sourceExcerptResults.set(key, result)
+    }
+  } catch {
+    // A network error shows the unavailable notice and is not remembered, so the next click retries.
+  }
+  if (requestId === sourceExcerptRequestId) openExcerpt.value = { ...base, ...result }
 }
 
 function renderAssistantMessageHtml(message: ChatUiMessage): string {
@@ -1158,13 +1232,44 @@ function createId(prefix: string): string {
                 </div>
                 <div v-if="item.message.role === 'assistant' && item.message.citations.length > 0" class="sources citations" aria-label="Fontes">
                   <span class="sources-label">Fontes</span>
-                  <div v-for="(citation, index) in item.message.citations" :key="`${item.message.id}-${citation.sourceTitle}`" class="source-row">
-                    <span class="cite-mark cite-mark--list">{{ index + 1 }}</span>
-                    <span class="source-meta">
-                      <span class="source-name">{{ citation.sourceTitle }}</span>
-                      <span class="source-ref">{{ citation.articleRefs.join(', ') }}</span>
-                    </span>
-                  </div>
+                  <template v-for="(citation, citationIndex) in item.message.citations" :key="`${item.message.id}-${citationIndex}`">
+                    <div class="source-row">
+                      <span class="cite-mark cite-mark--list">{{ citationIndex + 1 }}</span>
+                      <span class="source-meta">
+                        <span class="source-name">{{ citation.sourceTitle }}</span>
+                        <span class="source-ref-buttons">
+                          <template v-for="(articleRef, refIndex) in citation.articleRefs" :key="refIndex">
+                            <button
+                              v-if="citation.sourceFile?.startsWith('raw/') && parseArticleRef(articleRef) !== null"
+                              type="button"
+                              class="source-ref source-ref-button"
+                              :aria-expanded="isSourceExcerptOpen(item.message, citationIndex, articleRef)"
+                              :aria-controls="`excerpt-${item.message.id}-${citationIndex}`"
+                              @click="toggleSourceExcerpt(item.message, citationIndex, citation, articleRef)"
+                            >{{ articleRef }}</button>
+                            <span v-else class="source-ref">{{ articleRef }}</span>
+                            <span v-if="refIndex < citation.articleRefs.length - 1" class="source-ref">, </span>
+                          </template>
+                        </span>
+                      </span>
+                    </div>
+                    <div
+                      v-if="openExcerpt && openExcerpt.citationKey === `${item.message.id}·${citationIndex}`"
+                      :id="`excerpt-${item.message.id}-${citationIndex}`"
+                      class="source-excerpt"
+                      role="region"
+                      aria-label="Excerto da fonte"
+                    >
+                      <p v-if="openExcerpt.status === 'loading'" class="source-excerpt-note">A carregar excerto…</p>
+                      <p v-else-if="openExcerpt.status === 'unavailable'" class="source-excerpt-note">Excerto indisponível</p>
+                      <template v-else>
+                        <div class="source-excerpt-body" v-html="openExcerpt.html" />
+                        <p v-if="openExcerpt.truncated" class="source-excerpt-note">Excerto truncado nos primeiros 8&nbsp;000 caracteres.</p>
+                      </template>
+                      <p class="source-excerpt-note">Texto convertido automaticamente do documento original; pode conter erros. Confirme no diploma oficial.</p>
+                      <p v-if="item.message.fromHistory" class="source-excerpt-note">Versão actual da fonte</p>
+                    </div>
+                  </template>
                 </div>
                 <div v-if="item.message.role === 'assistant' && item.message.status === 'streaming'" class="ai-actions ai-actions--streaming">
                   <button class="btn-link cancel-response" type="button" @click="cancelStreamingResponse">Cancelar resposta</button>

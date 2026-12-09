@@ -71,6 +71,8 @@ Ask an in-scope question for the direct Markdown specialist. The answer should s
 
 Ask an in-scope question for the PDF specialist. If the PDF source failed conversion, the answer should fail closed with the insufficient-context message. If PDF conversion has been implemented and the source was ingested, the answer should be grounded in the PDF-derived wiki pages and cite the original PDF upload.
 
+Open the cited article buttons in a citation card, both in a fresh answer and in an answer resumed from the history. The article text should appear below the source with the fixed automatic-conversion notice (and, in the history, the current-source-version notice), a second click should close it, and an unavailable article should show the unavailable notice. Citations whose article cannot be parsed, with several articles or without a raw source file, should stay plain text without a button, and the browser console should stay clean.
+
 Ask an out-of-scope question in each specialist. The app should not answer from general model knowledge. It should return the safe insufficient-context response and should not show invented citations.
 
 Ask a cross-specialist leakage question in each specialist, referring to facts that only exist in another specialist's wiki. The app should keep the session scoped to the selected specialist and should not leak evidence or citations from another specialist.
@@ -164,6 +166,7 @@ Use this matrix after each run to confirm that every core feature family was tou
 | Ingestion pipeline | 1, 2, 5 | Converted-source ingestion, failed ingestion, disabled ingestion, startup detection, and reingestion after change are covered. |
 | Pi consultation and fallbacks | 2, 3, 5 | Grounded answer, insufficient context, service unavailable, malformed config, and no-auth config are covered. |
 | Citation validation and source traceability | 1, 2, 5 | Converted-source citations, direct Markdown citations, legislation title/article references, failed/no citation paths, and cross-specialist leakage checks are covered. |
+| Citation source excerpts | 2, 5 | Article buttons open the cut article under the source in fresh and resumed answers, close on a second click, show the fixed notices, and fall back to the unavailable notice; unsupported references and non-raw sources have no button. |
 | Chat UI, queue, and scoped sessions | 2, 3, 5 | In-scope questions, queued follow-ups, cross-specialist questions, and disabled chat are covered. |
 | Conversation history, resume, edit, delete | 2, 3, 5 | Conversations are created for multiple specialists, resumed, edited, and deleted; unauthorized access is checked. |
 | Quotas and subscription status | 2, 4, 5 | Anonymous, registered, subscribed, expiring, and expired subjects are exercised with server-side enforcement and timezone boundary checks. |

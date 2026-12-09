@@ -2775,3 +2775,56 @@ a.wordmark {
         transition: none;
     }
 }
+
+.source-ref-buttons {
+    display: inline;
+}
+.source-ref-button {
+    appearance: none;
+    background: none;
+    border: 0;
+    padding: 0;
+    font: inherit;
+    font-size: var(--fs-micro);
+    color: var(--ink);
+    text-decoration: underline;
+    text-underline-offset: 2px;
+    cursor: pointer;
+}
+.source-ref-button:hover,
+.source-ref-button[aria-expanded='true'] {
+    color: var(--muted);
+}
+.source-excerpt {
+    margin: 2px 6px 8px 40px;
+    padding: 10px 12px;
+    border-left: 3px solid var(--line-strong);
+    background: var(--surface-2);
+    border-radius: 8px;
+    font-size: var(--fs-ui);
+    line-height: var(--lh-tight);
+}
+.source-excerpt-body {
+    overflow-wrap: anywhere;
+}
+.source-excerpt-body p,
+.source-excerpt-body ul,
+.source-excerpt-body ol {
+    margin: 0 0 8px;
+}
+.source-excerpt h1,
+.source-excerpt h2,
+.source-excerpt h3,
+.source-excerpt h4,
+.source-excerpt h5,
+.source-excerpt h6 {
+    margin: 14px 0 8px;
+    font-weight: 600;
+    line-height: var(--lh-tight);
+    font-size: var(--fs-read);
+}
+.source-excerpt-note {
+    margin: 6px 0 0;
+    font-size: var(--fs-micro);
+    color: var(--muted);
+}
