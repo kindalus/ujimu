@@ -208,7 +208,7 @@ export function listQuestionAnalytics(
   const events = database
     .prepare(`
       SELECT id, specialist_id, outcome, question_text, normalized_question, fingerprint,
-        occurred_at, user_timezone, consulted_document_count
+        occurred_at, user_timezone, consulted_document_count, origin
       FROM question_analytics_events
       WHERE specialist_id = ?
       ORDER BY occurred_at DESC, id DESC
@@ -250,7 +250,7 @@ export function listMultiSourceQuestions(
 ): MultiSourceQuestionEvent[] {
   const rows = database.prepare(`
     SELECT events.id, events.specialist_id, events.question_text, events.occurred_at,
-      events.consulted_document_count, actions.decision, actions.job_id,
+      events.consulted_document_count, events.origin, actions.decision, actions.job_id,
       jobs.status AS job_status, jobs.last_error_code, jobs.last_error_message
     FROM question_analytics_events AS events
     LEFT JOIN question_derivation_actions AS actions ON actions.event_id = events.id
@@ -266,6 +266,7 @@ export function listMultiSourceQuestions(
     question_text: string
     occurred_at: string
     consulted_document_count: number
+    origin: ChatQuestionOrigin | null
     decision: 'ignored' | 'derived' | null
     job_id: string | null
     job_status: 'queued' | 'running' | 'succeeded' | 'failed' | 'cancelled' | null
@@ -278,6 +279,7 @@ export function listMultiSourceQuestions(
     questionText: row.question_text,
     occurredAt: row.occurred_at,
     consultedDocumentCount: row.consulted_document_count,
+    origin: normalizeOptionalOrigin(row.origin),
     decision: row.decision,
     job: row.job_id && row.job_status ? {
       id: row.job_id,
@@ -321,6 +323,8 @@ export function deleteQuestionAnalyticsForSpecialist(database: DatabaseSync, spe
   database.prepare('DELETE FROM answer_verifications WHERE specialist_id = ?').run(specialistId)
   database.prepare('DELETE FROM question_analytics_events WHERE specialist_id = ?').run(specialistId)
   database.prepare('DELETE FROM question_analytics_reviews WHERE specialist_id = ?').run(specialistId)
+  database.prepare('DELETE FROM source_excerpt_daily_opens WHERE specialist_id = ?').run(specialistId)
+  database.prepare('DELETE FROM source_excerpt_daily_failures WHERE specialist_id = ?').run(specialistId)
 }
 
 export function normalizeQuestionForAnalytics(question: string): string {
@@ -411,6 +415,7 @@ function mapQuestionAnalyticsRow(row: unknown): RecentQuestionAnalyticsEvent {
     occurred_at: string
     user_timezone: string
     consulted_document_count: number
+    origin: ChatQuestionOrigin | null
   }
 
   return {
@@ -422,6 +427,7 @@ function mapQuestionAnalyticsRow(row: unknown): RecentQuestionAnalyticsEvent {
     fingerprint: event.fingerprint,
     occurredAt: event.occurred_at,
     userTimezone: event.user_timezone,
-    consultedDocumentCount: event.consulted_document_count
+    consultedDocumentCount: event.consulted_document_count,
+    origin: normalizeOptionalOrigin(event.origin)
   }
 }

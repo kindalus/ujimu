@@ -495,6 +495,8 @@ function purgeSpecialistAssociatedData(database: DatabaseSync, specialistId: str
     database.prepare('DELETE FROM answer_verifications WHERE specialist_id = ?').run(specialistId)
     database.prepare('DELETE FROM question_analytics_reviews WHERE specialist_id = ?').run(specialistId)
     database.prepare('DELETE FROM question_analytics_events WHERE specialist_id = ?').run(specialistId)
+    database.prepare('DELETE FROM source_excerpt_daily_opens WHERE specialist_id = ?').run(specialistId)
+    database.prepare('DELETE FROM source_excerpt_daily_failures WHERE specialist_id = ?').run(specialistId)
     database.prepare('DELETE FROM conversations WHERE specialist_id = ?').run(specialistId)
     database.exec('COMMIT')
   } catch (error) {
