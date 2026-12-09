@@ -1,4 +1,5 @@
 import { createError, defineEventHandler, getQuery } from 'h3'
+import { summarizeComponentMeasures, type ComponentMeasures } from '../../../utils/analytics/components'
 import { listQuestionAnalytics } from '../../../utils/analytics/questions'
 import { requireAdmin } from '../../../utils/admin/guards'
 import { initializeDatabase } from '../../../utils/db'
@@ -12,5 +13,16 @@ export default defineEventHandler(async (event) => {
     throw createError({ statusCode: 400, statusMessage: 'specialistId is required', data: { code: 'INVALID_SPECIALIST_ID' } })
   }
 
-  return listQuestionAnalytics(database, { specialistId })
+  const analytics = listQuestionAnalytics(database, { specialistId })
+  let componentMeasures: ComponentMeasures | null = null
+  try {
+    componentMeasures = summarizeComponentMeasures(database, { specialistId })
+  } catch {
+    console.error('[ujimu] component measures failed', { code: 'COMPONENT_MEASURES_FAILED' })
+  }
+
+  return {
+    ...analytics,
+    componentMeasures
+  }
 })
