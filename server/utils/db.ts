@@ -827,6 +827,42 @@ const MIGRATIONS: Migration[] = [
       CREATE INDEX IF NOT EXISTS idx_message_components_message_order
         ON message_components (message_id, shown_order);
     `
+  },
+  {
+    // Additive. Never rebuild question_analytics_events inside applyMigrations: it is the parent of four ON DELETE CASCADE keys and foreign_keys cannot be switched off inside the migration transaction.
+    // Older image ignores the new columns and tables, so rolling back the image needs no down migration.
+    version: '0026_answer_component_analytics',
+    sql: `
+      ALTER TABLE question_analytics_events ADD COLUMN origin TEXT;
+      ALTER TABLE question_analytics_events ADD COLUMN shown_clarification INTEGER CHECK (shown_clarification IN (0, 1));
+      ALTER TABLE question_analytics_events ADD COLUMN shown_deadlines INTEGER CHECK (shown_deadlines IN (0, 1));
+      ALTER TABLE question_analytics_events ADD COLUMN received_components INTEGER CHECK (received_components >= 0);
+      ALTER TABLE question_analytics_events ADD COLUMN invalid_components INTEGER CHECK (invalid_components >= 0);
+
+      UPDATE question_analytics_events
+      SET origin = 'typed'
+      WHERE occurred_at < '2026-12-06T21:53:00.000Z';
+
+      CREATE INDEX IF NOT EXISTS idx_question_analytics_specialist_time
+        ON question_analytics_events (specialist_id, occurred_at);
+
+      CREATE TABLE IF NOT EXISTS source_excerpt_daily_opens (
+        specialist_id TEXT NOT NULL,
+        source_file TEXT NOT NULL,
+        article_key TEXT NOT NULL,
+        day TEXT NOT NULL,
+        opens INTEGER NOT NULL CHECK (opens >= 1),
+        PRIMARY KEY (specialist_id, source_file, article_key, day)
+      );
+
+      CREATE TABLE IF NOT EXISTS source_excerpt_daily_failures (
+        specialist_id TEXT NOT NULL,
+        reason TEXT NOT NULL,
+        day TEXT NOT NULL,
+        failures INTEGER NOT NULL CHECK (failures >= 1),
+        PRIMARY KEY (specialist_id, reason, day)
+      );
+    `
   }
 ]
 
