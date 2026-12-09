@@ -152,6 +152,7 @@ export interface RecentQuestionAnalytics {
   occurredAt: string
   userTimezone: string
   consultedDocumentCount: number
+  origin?: 'typed' | 'clarification' | null
 }
 
 export interface MultiSourceQuestion {
@@ -160,6 +161,7 @@ export interface MultiSourceQuestion {
   questionText: string
   occurredAt: string
   consultedDocumentCount: number
+  origin?: 'typed' | 'clarification' | null
   decision: 'ignored' | 'derived' | null
   job: {
     id: string
@@ -173,6 +175,85 @@ export interface QuestionAnalyticsResponse {
   candidates: ContentGapCandidate[]
   recentQuestions: RecentQuestionAnalytics[]
   multiSourceQuestions: MultiSourceQuestion[]
+  componentMeasures?: ComponentMeasures | null
+}
+
+export interface ComponentMeasuresWindow {
+  since: string
+  until: string
+  questions: number
+  unrecorded: number
+  componentsOff: number
+  typedQuestions: number
+  clarificationQuestions: number
+  answered: number
+  answeredMeasured: number
+  answeredWithClarification: number
+  insufficientContext: number
+  insufficientMeasured: number
+  insufficientWithClarification: number
+  clarificationsShown: number
+  clarificationsClicked: number
+  pairedClicks: number
+  unpairedClicks: number
+  deadEndsResolved: number
+  clarificationDeadEnds: number
+  answersWithDeadlines: number
+  receivedComponents: number
+  invalidComponents: number
+  excerptOpens: number
+  excerptFailures: Record<string, number>
+}
+
+export interface ComponentMeasures {
+  windowDays: 30
+  current: ComponentMeasuresWindow
+  previous: ComponentMeasuresWindow
+}
+
+const COMPONENT_MEASURE_COUNT_KEYS = [
+  'questions', 'unrecorded', 'componentsOff', 'typedQuestions', 'clarificationQuestions',
+  'answered', 'answeredMeasured', 'answeredWithClarification',
+  'insufficientContext', 'insufficientMeasured', 'insufficientWithClarification',
+  'clarificationsShown', 'clarificationsClicked', 'pairedClicks', 'unpairedClicks',
+  'deadEndsResolved', 'clarificationDeadEnds', 'answersWithDeadlines',
+  'receivedComponents', 'invalidComponents', 'excerptOpens'
+] as const
+
+export function createEmptyComponentMeasuresWindow(since: string, until: string): ComponentMeasuresWindow {
+  const window = { since, until, excerptFailures: {} } as ComponentMeasuresWindow
+  for (const key of COMPONENT_MEASURE_COUNT_KEYS) window[key] = 0
+  return window
+}
+
+function combineComponentMeasuresWindow(windows: ComponentMeasuresWindow[]): ComponentMeasuresWindow {
+  const first = windows[0]!
+  const combined = createEmptyComponentMeasuresWindow(first.since, first.until)
+  for (const w of windows) {
+    if (w.since < combined.since) combined.since = w.since
+    if (w.until > combined.until) combined.until = w.until
+    for (const key of COMPONENT_MEASURE_COUNT_KEYS) combined[key] += w[key]
+    for (const [reason, count] of Object.entries(w.excerptFailures)) {
+      combined.excerptFailures[reason] = (combined.excerptFailures[reason] ?? 0) + count
+    }
+  }
+  return combined
+}
+
+export function combineComponentMeasures(list: Array<ComponentMeasures | null | undefined>): ComponentMeasures | null {
+  if (list.length === 0 || list.some((item) => !item)) return null
+  const valid = list as ComponentMeasures[]
+  return {
+    windowDays: 30,
+    current: combineComponentMeasuresWindow(valid.map((item) => item.current)),
+    previous: combineComponentMeasuresWindow(valid.map((item) => item.previous))
+  }
+}
+
+export function formatMeasureRate(numerator: number, denominator: number): string {
+  if (denominator <= 0) return '—'
+  const pct = Math.round((numerator / denominator) * 100)
+  return `${numerator.toLocaleString('pt-PT')} de ${denominator.toLocaleString('pt-PT')} (${pct}%)`
 }
 
 export interface AdminReadinessResponse {

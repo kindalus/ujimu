@@ -4,13 +4,15 @@ import type {
   AdminSessionResponse,
   AdminSpecialist,
   AdminSpecialistsResponse,
+  ComponentMeasures,
+  ComponentMeasuresWindow,
   ContentGapCandidate,
   MonthlyVisitorsResponse,
   MultiSourceQuestion,
   QuestionAnalyticsResponse,
   RecentQuestionAnalytics
 } from '../../utils/admin-ui'
-import { readAdminApiError } from '../../utils/admin-ui'
+import { combineComponentMeasures, formatMeasureRate, readAdminApiError } from '../../utils/admin-ui'
 
 const session = ref<AdminSessionResponse>({ authenticated: false, admin: false })
 const sessionPending = ref(true)
@@ -20,6 +22,9 @@ const monthlyVisitors = ref<MonthlyVisitorsResponse | undefined>()
 const analyticsCandidates = ref<ContentGapCandidate[]>([])
 const recentQuestions = ref<RecentQuestionAnalytics[]>([])
 const multiSourceQuestions = ref<MultiSourceQuestion[]>([])
+const componentMeasures = ref<ComponentMeasures | null>(null)
+const componentMeasuresLoaded = ref(false)
+const COMPONENTS_ROLLOUT_AT = '2026-12-06T21:53:00.000Z'
 const analyticsPending = ref(false)
 const analyticsError = ref('')
 const pending = ref(false)
@@ -35,6 +40,30 @@ const unreviewedGapCount = computed(() => analyticsCandidates.value.filter((cand
 const visitorBars = computed(() => {
   const value = monthlyVisitors.value?.distinctVisitors ?? 0
   return [{ label: monthlyVisitors.value?.month ?? currentMonth, value, height: value > 0 ? 120 : 12 }]
+})
+const includesPreComponentsPeriod = computed(() =>
+  Boolean(
+    componentMeasures.value
+      && (componentMeasures.value.current.since < COMPONENTS_ROLLOUT_AT
+        || componentMeasures.value.previous.since < COMPONENTS_ROLLOUT_AT)
+  )
+)
+const componentMeasureWindows = computed(() => {
+  if (!componentMeasures.value) return []
+  return [
+    {
+      key: 'current',
+      title: 'Últimos 30 dias',
+      range: formatWindowRange(componentMeasures.value.current),
+      rows: buildComponentMeasureRows(componentMeasures.value.current)
+    },
+    {
+      key: 'previous',
+      title: '30 dias anteriores',
+      range: formatWindowRange(componentMeasures.value.previous),
+      rows: buildComponentMeasureRows(componentMeasures.value.previous)
+    }
+  ]
 })
 
 onMounted(() => {
@@ -86,6 +115,8 @@ async function loadQuestionAnalytics(): Promise<void> {
     analyticsCandidates.value = []
     recentQuestions.value = []
     multiSourceQuestions.value = []
+    componentMeasures.value = null
+    componentMeasuresLoaded.value = false
     return
   }
 
@@ -110,11 +141,15 @@ async function loadQuestionAnalytics(): Promise<void> {
     multiSourceQuestions.value = results
       .flatMap((result) => result.multiSourceQuestions)
       .sort((left, right) => right.occurredAt.localeCompare(left.occurredAt))
+    componentMeasures.value = combineComponentMeasures(results.map((result) => result.componentMeasures ?? null))
+    componentMeasuresLoaded.value = true
   } catch {
     analyticsError.value = 'Não foi possível carregar as lacunas de conteúdo.'
     analyticsCandidates.value = []
     recentQuestions.value = []
     multiSourceQuestions.value = []
+    componentMeasures.value = null
+    componentMeasuresLoaded.value = false
   } finally {
     analyticsPending.value = false
   }
@@ -188,6 +223,44 @@ function questionWhen(value: string): string {
   if (!value) return '—'
   return new Intl.DateTimeFormat('pt-PT', { dateStyle: 'short', timeStyle: 'short' }).format(new Date(value))
 }
+
+function formatWindowRange(window: ComponentMeasuresWindow): string {
+  return `de ${window.since.slice(0, 10)} a ${window.until.slice(0, 10)}`
+}
+
+const EXCERPT_FAILURE_LABELS: Record<string, string> = {
+  unsupported_ref: 'referência não suportada',
+  not_found: 'artigo não encontrado',
+  ambiguous: 'ambígua',
+  structure_unknown: 'estrutura desconhecida',
+  source_unavailable: 'fonte indisponível'
+}
+
+function formatExcerptFailures(failures: Record<string, number>): string {
+  const entries = Object.entries(failures).sort(([left], [right]) => left.localeCompare(right))
+  if (entries.length === 0) return '0'
+  return entries
+    .map(([reason, count]) => `${EXCERPT_FAILURE_LABELS[reason] ?? reason}: ${count.toLocaleString('pt-PT')}`)
+    .join(' · ')
+}
+
+function buildComponentMeasureRows(window: ComponentMeasuresWindow): Array<{ label: string; value: string }> {
+  return [
+    { label: 'Respostas sem contexto', value: formatMeasureRate(window.insufficientContext, window.questions) },
+    { label: 'Respostas fundamentadas com clarificação (a reduzir)', value: formatMeasureRate(window.answeredWithClarification, window.answeredMeasured) },
+    { label: 'Respostas sem contexto com clarificação', value: formatMeasureRate(window.insufficientWithClarification, window.insufficientMeasured) },
+    { label: 'Clarificações seguidas de clique', value: formatMeasureRate(window.clarificationsClicked, window.clarificationsShown) },
+    { label: 'Cliques sem ligação (sem clarificação anterior ou depois de 30 min)', value: window.unpairedClicks.toLocaleString('pt-PT') },
+    { label: 'Becos sem saída resolvidos depois de clarificar', value: formatMeasureRate(window.deadEndsResolved, window.insufficientWithClarification) },
+    { label: 'Cliques que acabaram sem contexto', value: formatMeasureRate(window.clarificationDeadEnds, window.pairedClicks) },
+    { label: 'Respostas com prazos', value: formatMeasureRate(window.answersWithDeadlines, window.answeredMeasured) },
+    { label: 'Aberturas de excertos (primeira por página)', value: window.excerptOpens.toLocaleString('pt-PT') },
+    { label: 'Excertos indisponíveis', value: formatExcerptFailures(window.excerptFailures) },
+    { label: 'Componentes válidos · meta 95%', value: formatMeasureRate(window.receivedComponents, window.receivedComponents + window.invalidComponents) },
+    { label: 'Sem registo', value: window.unrecorded.toLocaleString('pt-PT') },
+    { label: 'Componentes desligados', value: window.componentsOff.toLocaleString('pt-PT') }
+  ]
+}
 </script>
 
 <template>
@@ -250,13 +323,40 @@ function questionWhen(value: string): string {
       <p v-if="analyticsPending" class="adm-card adm-sub">A carregar analytics...</p>
       <p v-else-if="analyticsError" class="adm-src-error" role="alert">{{ analyticsError }}</p>
 
+      <section v-if="componentMeasuresLoaded" class="adm-card" aria-labelledby="component-measures-title">
+        <h2 id="component-measures-title" class="adm-card-title">Componentes nas respostas</h2>
+        <p v-if="componentMeasuresLoaded && !componentMeasures" class="adm-sub">Medidas indisponíveis</p>
+        <template v-else-if="componentMeasures">
+          <p v-if="includesPreComponentsPeriod" class="adm-ingest-note">A janela inclui período anterior aos componentes</p>
+          <div class="adm-twocol">
+            <div v-for="windowPanel in componentMeasureWindows" :key="windowPanel.key">
+              <p class="adm-card-note"><strong>{{ windowPanel.title }}</strong> · {{ windowPanel.range }}</p>
+              <div class="adm-srcs">
+                <div v-for="row in windowPanel.rows" :key="row.label" class="adm-src">
+                  <div class="adm-src-meta">
+                    <span class="adm-src-name">{{ row.label }}</span>
+                  </div>
+                  <span class="adm-ops-val">{{ row.value }}</span>
+                </div>
+              </div>
+            </div>
+          </div>
+          <p class="adm-foot-note">O benchmark sem regressão é medido fora do produto.</p>
+          <p class="adm-foot-note">A comparação inclui outras mudanças (pesquisa e indexação).</p>
+          <p class="adm-foot-note">Os contadores diários de excertos usam dias de calendário UTC (31 dias na janela actual).</p>
+        </template>
+      </section>
+
       <section class="adm-card" aria-labelledby="multisource-title">
         <h2 id="multisource-title" class="adm-card-title">Perguntas com várias fontes</h2>
         <p class="adm-card-note">Respostas que exigiram mais de três páginas da wiki. A decisão é final por pergunta.</p>
         <div class="adm-feed">
           <div v-for="question in multiSourceQuestions" :key="question.id" class="adm-feed-row adm-gap">
             <div class="adm-gap-main">
-              <span class="adm-feed-q">{{ question.questionText }}</span>
+              <span class="adm-feed-q">
+                {{ question.questionText }}
+                <span v-if="question.origin === 'clarification'" class="badge badge--mute">clique em opção</span>
+              </span>
               <span class="adm-feed-meta">
                 {{ specialistName(question.specialistId) }} · {{ question.consultedDocumentCount }} documentos · {{ questionWhen(question.occurredAt) }}
               </span>
@@ -285,6 +385,7 @@ function questionWhen(value: string): string {
               <span class="adm-feed-q">
                 {{ question.questionText }}
                 <span v-if="question.outcome === 'insufficient_context'" class="nocontext-tag nocontext-tag--inline">sem contexto</span>
+                <span v-if="question.origin === 'clarification'" class="badge badge--mute">clique em opção</span>
               </span>
               <span class="adm-feed-meta">{{ specialistName(question.specialistId) }} · {{ questionWhen(question.occurredAt) }}</span>
             </div>

@@ -1,6 +1,9 @@
+export type ChatQuestionOrigin = 'typed' | 'clarification'
+
 export interface ValidatedChatRequest {
   specialistId: string
   question: string
+  origin?: ChatQuestionOrigin
   clientTimezone?: string
   conversationId?: string
   replaceFromMessageId?: string
@@ -32,6 +35,7 @@ export function validateChatRequestBody(body: unknown): ValidatedChatRequest {
     throw invalidRequest('Question must be at most 4000 characters long.')
   }
 
+  const origin = readOptionalOrigin(body.origin)
   const clientTimezone = readOptionalString(body.clientTimezone, 'clientTimezone')
   const conversationId = readOptionalString(body.conversationId, 'conversationId', 200)
   const replaceFromMessageId = readOptionalString(body.replaceFromMessageId, 'replaceFromMessageId', 200)
@@ -47,6 +51,7 @@ export function validateChatRequestBody(body: unknown): ValidatedChatRequest {
   return {
     specialistId,
     question,
+    ...(origin ? { origin } : {}),
     ...(clientTimezone ? { clientTimezone } : {}),
     ...(conversationId ? { conversationId } : {}),
     ...(replaceFromMessageId ? { replaceFromMessageId } : {}),
@@ -86,6 +91,12 @@ function readOptionalString(value: unknown, fieldName: string, maxLength = 100):
   }
 
   return trimmed || undefined
+}
+
+function readOptionalOrigin(value: unknown): ChatQuestionOrigin | undefined {
+  if (value === undefined || value === null) return undefined
+  if (value === 'typed' || value === 'clarification') return value
+  throw invalidRequest('origin must be "typed" or "clarification".')
 }
 
 function readOptionalBoolean(value: unknown, fieldName: string): boolean {

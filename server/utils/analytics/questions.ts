@@ -2,12 +2,19 @@ import { createHash, randomUUID } from 'node:crypto'
 import type { DatabaseSync } from 'node:sqlite'
 import { normalizeTimezone } from '../quota/time'
 
+import type { ChatQuestionOrigin } from '../chat/request'
+
 export type QuestionAnalyticsOutcome = 'answered' | 'insufficient_context'
 
 export interface RecordQuestionAnalyticsInput {
   specialistId: string
   outcome: QuestionAnalyticsOutcome
   question: string
+  origin?: ChatQuestionOrigin | null
+  shownClarification?: boolean | null
+  shownDeadlines?: boolean | null
+  receivedComponents?: number | null
+  invalidComponents?: number | null
   userTimezone?: string
   visitorId?: string
   userId?: string
@@ -31,6 +38,11 @@ export interface QuestionAnalyticsEvent {
   conversationId: string | null
   userMessageId: string | null
   consultedDocumentCount: number
+  origin: ChatQuestionOrigin | null
+  shownClarification: boolean | null
+  shownDeadlines: boolean | null
+  receivedComponents: number | null
+  invalidComponents: number | null
 }
 
 export interface QuestionAnalyticsCandidate {
@@ -57,6 +69,7 @@ export interface RecentQuestionAnalyticsEvent {
   occurredAt: string
   userTimezone: string
   consultedDocumentCount: number
+  origin?: ChatQuestionOrigin | null
 }
 
 export interface ListQuestionAnalyticsInput {
@@ -72,6 +85,7 @@ export interface MultiSourceQuestionEvent {
   questionText: string
   occurredAt: string
   consultedDocumentCount: number
+  origin?: ChatQuestionOrigin | null
   decision: 'ignored' | 'derived' | null
   job: {
     id: string
@@ -129,7 +143,12 @@ export function recordQuestionAnalyticsEvent(
     userId: input.userId?.trim() || null,
     conversationId: input.conversationId?.trim() || null,
     userMessageId: input.userMessageId?.trim() || null,
-    consultedDocumentCount: normalizeConsultedDocumentCount(input.consultedDocumentCount)
+    consultedDocumentCount: normalizeConsultedDocumentCount(input.consultedDocumentCount),
+    origin: normalizeOptionalOrigin(input.origin),
+    shownClarification: normalizeOptionalBoolean(input.shownClarification),
+    shownDeadlines: normalizeOptionalBoolean(input.shownDeadlines),
+    receivedComponents: normalizeOptionalComponentCount(input.receivedComponents),
+    invalidComponents: normalizeOptionalComponentCount(input.invalidComponents)
   }
 
   database
@@ -147,8 +166,13 @@ export function recordQuestionAnalyticsEvent(
         user_id,
         conversation_id,
         user_message_id,
-        consulted_document_count
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        consulted_document_count,
+        origin,
+        shown_clarification,
+        shown_deadlines,
+        received_components,
+        invalid_components
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     `)
     .run(
       event.id,
@@ -163,7 +187,12 @@ export function recordQuestionAnalyticsEvent(
       event.userId,
       event.conversationId,
       event.userMessageId,
-      event.consultedDocumentCount
+      event.consultedDocumentCount,
+      event.origin,
+      event.shownClarification === null ? null : event.shownClarification ? 1 : 0,
+      event.shownDeadlines === null ? null : event.shownDeadlines ? 1 : 0,
+      event.receivedComponents,
+      event.invalidComponents
     )
 
   return event
@@ -179,7 +208,7 @@ export function listQuestionAnalytics(
   const events = database
     .prepare(`
       SELECT id, specialist_id, outcome, question_text, normalized_question, fingerprint,
-        occurred_at, user_timezone, consulted_document_count
+        occurred_at, user_timezone, consulted_document_count, origin
       FROM question_analytics_events
       WHERE specialist_id = ?
       ORDER BY occurred_at DESC, id DESC
@@ -221,7 +250,7 @@ export function listMultiSourceQuestions(
 ): MultiSourceQuestionEvent[] {
   const rows = database.prepare(`
     SELECT events.id, events.specialist_id, events.question_text, events.occurred_at,
-      events.consulted_document_count, actions.decision, actions.job_id,
+      events.consulted_document_count, events.origin, actions.decision, actions.job_id,
       jobs.status AS job_status, jobs.last_error_code, jobs.last_error_message
     FROM question_analytics_events AS events
     LEFT JOIN question_derivation_actions AS actions ON actions.event_id = events.id
@@ -237,6 +266,7 @@ export function listMultiSourceQuestions(
     question_text: string
     occurred_at: string
     consulted_document_count: number
+    origin: ChatQuestionOrigin | null
     decision: 'ignored' | 'derived' | null
     job_id: string | null
     job_status: 'queued' | 'running' | 'succeeded' | 'failed' | 'cancelled' | null
@@ -249,6 +279,7 @@ export function listMultiSourceQuestions(
     questionText: row.question_text,
     occurredAt: row.occurred_at,
     consultedDocumentCount: row.consulted_document_count,
+    origin: normalizeOptionalOrigin(row.origin),
     decision: row.decision,
     job: row.job_id && row.job_status ? {
       id: row.job_id,
@@ -292,6 +323,8 @@ export function deleteQuestionAnalyticsForSpecialist(database: DatabaseSync, spe
   database.prepare('DELETE FROM answer_verifications WHERE specialist_id = ?').run(specialistId)
   database.prepare('DELETE FROM question_analytics_events WHERE specialist_id = ?').run(specialistId)
   database.prepare('DELETE FROM question_analytics_reviews WHERE specialist_id = ?').run(specialistId)
+  database.prepare('DELETE FROM source_excerpt_daily_opens WHERE specialist_id = ?').run(specialistId)
+  database.prepare('DELETE FROM source_excerpt_daily_failures WHERE specialist_id = ?').run(specialistId)
 }
 
 export function normalizeQuestionForAnalytics(question: string): string {
@@ -312,6 +345,19 @@ export function fingerprintQuestion(normalizedQuestion: string): string {
 function normalizeConsultedDocumentCount(value: number | undefined): number {
   if (value === undefined || !Number.isFinite(value) || value <= 0) return 0
   return Math.trunc(value)
+}
+
+function normalizeOptionalOrigin(value: ChatQuestionOrigin | null | undefined): ChatQuestionOrigin | null {
+  return value === 'typed' || value === 'clarification' ? value : null
+}
+
+function normalizeOptionalBoolean(value: boolean | null | undefined): boolean | null {
+  return typeof value === 'boolean' ? value : null
+}
+
+function normalizeOptionalComponentCount(value: number | null | undefined): number | null {
+  if (value === undefined || value === null || !Number.isFinite(value)) return null
+  return value <= 0 ? 0 : Math.trunc(value)
 }
 
 function normalizeRawQuestionText(question: string): string {
@@ -369,6 +415,7 @@ function mapQuestionAnalyticsRow(row: unknown): RecentQuestionAnalyticsEvent {
     occurred_at: string
     user_timezone: string
     consulted_document_count: number
+    origin: ChatQuestionOrigin | null
   }
 
   return {
@@ -380,6 +427,7 @@ function mapQuestionAnalyticsRow(row: unknown): RecentQuestionAnalyticsEvent {
     fingerprint: event.fingerprint,
     occurredAt: event.occurred_at,
     userTimezone: event.user_timezone,
-    consultedDocumentCount: event.consulted_document_count
+    consultedDocumentCount: event.consulted_document_count,
+    origin: normalizeOptionalOrigin(event.origin)
   }
 }

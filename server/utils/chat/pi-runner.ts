@@ -197,14 +197,17 @@ async function* runPiChatStream(input: ChatRunnerInput): AsyncIterable<ChatRunne
       const documents = consultedDocuments.length === 0
         ? {}
         : input.wikiExcerpts ? { consultedDocuments, readDocuments } : { consultedDocuments }
+      const invalidComponents = parser.getInvalidComponents()
+      const componentDiagnostics = invalidComponents > 0 ? { invalidComponents } : {}
       if (pendingDoneEvent) {
-        queue.push({ ...pendingDoneEvent, ...documents })
+        queue.push({ ...pendingDoneEvent, ...documents, ...componentDiagnostics })
       } else if (!sawTerminalEvent) {
         queue.push({
           type: 'done',
           grounded: emittedAssistantOutput,
           ...(emittedAssistantOutput ? { outcome: 'answered' as const } : {}),
-          ...documents
+          ...documents,
+          ...componentDiagnostics
         })
       }
       queue.close()
@@ -301,11 +304,16 @@ const CITATION_FENCE = /^```(?:json)?$/u
 function createPiOutputParser(options: PiOutputOptions, enqueue: (event: ChatRunnerStreamEvent) => void): {
   push(chunk: string): void
   flush(): void
+  getInvalidComponents(): number
 } {
   let buffer = ''
   let textMode: 'plain' | 'structured' | undefined
   let primaryText = ''
   let deferredText = ''
+  let invalidComponents = 0
+  const recordInvalidComponent = () => {
+    invalidComponents += 1
+  }
 
   const enqueueText = (mode: 'plain' | 'structured', text: string) => {
     if (!textMode) {
@@ -335,7 +343,7 @@ function createPiOutputParser(options: PiOutputOptions, enqueue: (event: ChatRun
         return
       }
       if (line.trim().startsWith('```')) inCodeBlock = !inCodeBlock
-      parsePiOutputLine(line, hadTrailingNewline, options, enqueue, enqueueText)
+      parsePiOutputLine(line, hadTrailingNewline, options, enqueue, enqueueText, recordInvalidComponent)
       return
     }
     if (isFence) {
@@ -356,7 +364,7 @@ function createPiOutputParser(options: PiOutputOptions, enqueue: (event: ChatRun
       }
       emittedText = true
       enqueueText(mode, text)
-    })
+    }, recordInvalidComponent)
     if (!emittedText && heldFence) heldFence.consumedLines = true
   }
 
@@ -382,6 +390,9 @@ function createPiOutputParser(options: PiOutputOptions, enqueue: (event: ChatRun
         enqueue({ type: 'delta', text: deferredText })
       }
       buffer = ''
+    },
+    getInvalidComponents() {
+      return invalidComponents
     }
   }
 }
@@ -404,7 +415,8 @@ function parsePiOutputLine(
   hadTrailingNewline: boolean,
   options: PiOutputOptions,
   enqueue: (event: ChatRunnerStreamEvent) => void,
-  enqueueText: (mode: 'plain' | 'structured', text: string) => void
+  enqueueText: (mode: 'plain' | 'structured', text: string) => void,
+  recordInvalidComponent: () => void
 ): void {
   const trimmed = line.trim()
   if (!trimmed) {
@@ -414,6 +426,11 @@ function parsePiOutputLine(
 
   const event = parseJsonLine(trimmed)
   if (!event || typeof event !== 'object') {
+    if (options.answerComponents && trimmed.startsWith('{') && /"type"\s*:\s*"component"/.test(trimmed)) {
+      recordInvalidComponent()
+      console.warn('[ujimu] answer component dropped', { code: 'ANSWER_COMPONENT_INVALID' })
+      return
+    }
     if (/^[\[{]/u.test(trimmed)) return
     enqueueText('plain', hadTrailingNewline ? `${line}\n` : line)
     return
@@ -435,7 +452,10 @@ function parsePiOutputLine(
     if (!options.answerComponents) return
     const component = normalizeAnswerComponent(event)
     if (component) enqueue({ type: 'component', component })
-    else console.warn('[ujimu] answer component dropped', { code: 'ANSWER_COMPONENT_INVALID' })
+    else {
+      recordInvalidComponent()
+      console.warn('[ujimu] answer component dropped', { code: 'ANSWER_COMPONENT_INVALID' })
+    }
     return
   }
 
