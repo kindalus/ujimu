@@ -1,4 +1,6 @@
-import { createError, defineEventHandler, getQuery, getRouterParam, setHeader } from 'h3'
+import { createError, defineEventHandler, getQuery, getRouterParam, setHeader, type H3Event } from 'h3'
+import { getAdminSession } from '../../../utils/admin/guards'
+import { recordSourceExcerptFailure, recordSourceExcerptOpen } from '../../../utils/analytics/components'
 import { initializeDatabase } from '../../../utils/db'
 import { readSourceExcerpt, type SourceExcerptFailureReason } from '../../../utils/chat/source-excerpts'
 import { canUseSpecialist, resolveSpecialistAccessSubject } from '../../../utils/specialists/access'
@@ -48,6 +50,19 @@ function logCode(level: 'warn' | 'error', code: LogCode): void {
   console[level](LOG_MESSAGE, { code })
 }
 
+async function recordCounterSafely(
+  event: H3Event,
+  write: (database: Awaited<ReturnType<typeof initializeDatabase>>) => void
+): Promise<void> {
+  try {
+    const database = await initializeDatabase()
+    if (getAdminSession(database, event).admin) return
+    write(database)
+  } catch {
+    console.error('[ujimu] source excerpt counter failed', { code: 'SOURCE_EXCERPT_COUNTER_WRITE_FAILED' })
+  }
+}
+
 export default defineEventHandler(async (event) => {
   const query = getQuery(event)
   const sourceFile = readParameter(query.sourceFile)
@@ -79,9 +94,19 @@ export default defineEventHandler(async (event) => {
     const error = ERROR_REASONS[result.reason]
     if (warn) logCode('warn', warn)
     if (error) logCode('error', error)
+    await recordCounterSafely(event, (database) =>
+      recordSourceExcerptFailure(database, { specialistId: specialist.id, reason: result.reason })
+    )
     throw notFound()
   }
 
+  await recordCounterSafely(event, (database) =>
+    recordSourceExcerptOpen(database, {
+      specialistId: specialist.id,
+      sourceFile: result.sourceFile,
+      articleKey: result.key
+    })
+  )
   setHeader(event, 'cache-control', 'private, no-store')
   return { excerpt: result.excerpt }
 })

@@ -73,18 +73,37 @@ export interface ComponentMeasures {
   previous: ComponentMeasuresWindow
 }
 
+function utcDay(now?: Date): string {
+  return (now ?? new Date()).toISOString().slice(0, 10)
+}
+
 export function recordSourceExcerptOpen(
-  _database: DatabaseSync,
-  _input: RecordSourceExcerptOpenInput
+  database: DatabaseSync,
+  input: RecordSourceExcerptOpenInput
 ): void {
-  throw new Error('NotImplemented')
+  database
+    .prepare(
+      `INSERT INTO source_excerpt_daily_opens (specialist_id, source_file, article_key, day, opens)
+       VALUES (?, ?, ?, ?, 1)
+       ON CONFLICT (specialist_id, source_file, article_key, day)
+       DO UPDATE SET opens = opens + 1`
+    )
+    .run(input.specialistId, input.sourceFile, input.articleKey, utcDay(input.now))
 }
 
 export function recordSourceExcerptFailure(
-  _database: DatabaseSync,
-  _input: RecordSourceExcerptFailureInput
+  database: DatabaseSync,
+  input: RecordSourceExcerptFailureInput
 ): void {
-  throw new Error('NotImplemented')
+  const category = SOURCE_EXCERPT_FAILURE_REASON_MAP[input.reason]
+  database
+    .prepare(
+      `INSERT INTO source_excerpt_daily_failures (specialist_id, reason, day, failures)
+       VALUES (?, ?, ?, 1)
+       ON CONFLICT (specialist_id, reason, day)
+       DO UPDATE SET failures = failures + 1`
+    )
+    .run(input.specialistId, category, utcDay(input.now))
 }
 
 export function summarizeComponentMeasures(
