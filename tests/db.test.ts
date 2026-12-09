@@ -51,7 +51,8 @@ describe('initializeDatabase', () => {
       { version: '0022_question_retrieval_hints' },
       { version: '0023_derivation_job_contract' },
       { version: '0024_derived_answer_verification' },
-      { version: '0025_message_components' }
+      { version: '0025_message_components' },
+      { version: '0026_answer_component_analytics' }
     ])
   })
 
@@ -68,7 +69,7 @@ describe('initializeDatabase', () => {
       .get() as { count: number }
     second.close()
 
-    expect(count.count).toBe(25)
+    expect(count.count).toBe(26)
   })
 
   it('opens connections in WAL mode with a busy timeout so writers never block readers', async () => {
@@ -104,7 +105,7 @@ describe('initializeDatabase', () => {
 
       // Closing an explicitly opened connection must not disturb the shared one.
       expect(await initializeDatabase()).toBe(first)
-      expect(first.prepare('SELECT COUNT(*) as count FROM schema_migrations').get()).toMatchObject({ count: 25 })
+      expect(first.prepare('SELECT COUNT(*) as count FROM schema_migrations').get()).toMatchObject({ count: 26 })
     } finally {
       restoreEnv('UJIMU_DATA_DIR', previousDataDir)
       restoreEnv('UJIMU_DB_PATH', previousDbPath)
