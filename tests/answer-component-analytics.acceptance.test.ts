@@ -442,7 +442,7 @@ describe('answer component analytics acceptance (slice 84)', () => {
       'Componentes nas respostas', 'Respostas sem contexto', 'Respostas fundamentadas com clarificação (a reduzir)',
       'Respostas sem contexto com clarificação', 'Clarificações seguidas de clique', 'Cliques sem ligação',
       'Becos sem saída resolvidos depois de clarificar', 'Cliques que acabaram sem contexto', 'Respostas com prazos',
-      'Aberturas de excertos (primeira por página)', 'Excertos indisponíveis', 'Componentes válidos',
+      'Aberturas de excertos (por referência citada)', 'Excertos indisponíveis', 'Componentes válidos',
       'Componentes desligados', 'Sem registo', 'Medidas indisponíveis',
       'A janela inclui período anterior aos componentes',
       'A comparação inclui outras mudanças (pesquisa e indexação).',
