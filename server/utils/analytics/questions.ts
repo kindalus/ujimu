@@ -38,6 +38,11 @@ export interface QuestionAnalyticsEvent {
   conversationId: string | null
   userMessageId: string | null
   consultedDocumentCount: number
+  origin: ChatQuestionOrigin | null
+  shownClarification: boolean | null
+  shownDeadlines: boolean | null
+  receivedComponents: number | null
+  invalidComponents: number | null
 }
 
 export interface QuestionAnalyticsCandidate {
@@ -138,7 +143,12 @@ export function recordQuestionAnalyticsEvent(
     userId: input.userId?.trim() || null,
     conversationId: input.conversationId?.trim() || null,
     userMessageId: input.userMessageId?.trim() || null,
-    consultedDocumentCount: normalizeConsultedDocumentCount(input.consultedDocumentCount)
+    consultedDocumentCount: normalizeConsultedDocumentCount(input.consultedDocumentCount),
+    origin: normalizeOptionalOrigin(input.origin),
+    shownClarification: normalizeOptionalBoolean(input.shownClarification),
+    shownDeadlines: normalizeOptionalBoolean(input.shownDeadlines),
+    receivedComponents: normalizeOptionalComponentCount(input.receivedComponents),
+    invalidComponents: normalizeOptionalComponentCount(input.invalidComponents)
   }
 
   database
@@ -156,8 +166,13 @@ export function recordQuestionAnalyticsEvent(
         user_id,
         conversation_id,
         user_message_id,
-        consulted_document_count
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        consulted_document_count,
+        origin,
+        shown_clarification,
+        shown_deadlines,
+        received_components,
+        invalid_components
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     `)
     .run(
       event.id,
@@ -172,7 +187,12 @@ export function recordQuestionAnalyticsEvent(
       event.userId,
       event.conversationId,
       event.userMessageId,
-      event.consultedDocumentCount
+      event.consultedDocumentCount,
+      event.origin,
+      event.shownClarification === null ? null : event.shownClarification ? 1 : 0,
+      event.shownDeadlines === null ? null : event.shownDeadlines ? 1 : 0,
+      event.receivedComponents,
+      event.invalidComponents
     )
 
   return event
@@ -321,6 +341,19 @@ export function fingerprintQuestion(normalizedQuestion: string): string {
 function normalizeConsultedDocumentCount(value: number | undefined): number {
   if (value === undefined || !Number.isFinite(value) || value <= 0) return 0
   return Math.trunc(value)
+}
+
+function normalizeOptionalOrigin(value: ChatQuestionOrigin | null | undefined): ChatQuestionOrigin | null {
+  return value === 'typed' || value === 'clarification' ? value : null
+}
+
+function normalizeOptionalBoolean(value: boolean | null | undefined): boolean | null {
+  return typeof value === 'boolean' ? value : null
+}
+
+function normalizeOptionalComponentCount(value: number | null | undefined): number | null {
+  if (value === undefined || value === null || !Number.isFinite(value)) return null
+  return value <= 0 ? 0 : Math.trunc(value)
 }
 
 function normalizeRawQuestionText(question: string): string {

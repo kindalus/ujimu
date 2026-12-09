@@ -37,6 +37,7 @@ import {
   ChatRequestError,
   specialistNotFound,
   validateChatRequestBody,
+  type ChatQuestionOrigin,
   type ValidatedChatRequest
 } from './request'
 import type {
@@ -236,7 +237,7 @@ export async function createChatEventStreamForSpecialist(
       runnerInput,
       history: historyPersistence,
       chatSession,
-      analytics: buildAnalyticsPersistence(conversationContext)
+      analytics: buildAnalyticsPersistence(conversationContext, answerComponents)
     })
   } catch (error) {
     await chatSession?.rollback().catch(() => undefined)
@@ -245,7 +246,8 @@ export async function createChatEventStreamForSpecialist(
   }
 
   function buildAnalyticsPersistence(
-    conversationContext: ChatConversationContextMessage[] | undefined
+    conversationContext: ChatConversationContextMessage[] | undefined,
+    answerComponents: boolean
   ): StreamAnalyticsPersistence | undefined {
     if (!options.analytics) return undefined
 
@@ -254,6 +256,8 @@ export async function createChatEventStreamForSpecialist(
       specialistId: specialist.id,
       specialistRoot: specialist.paths.root,
       question: input.question,
+      origin: input.origin ?? 'typed',
+      answerComponents,
       conversationContext: conversationContext ?? [],
       userTimezone: input.clientTimezone,
       visitorId: options.analytics.visitorId,
@@ -385,6 +389,11 @@ function normalizeTotalTokens(value: number | undefined): number | undefined {
   return Math.trunc(value)
 }
 
+function normalizeNonNegativeCount(value: number | undefined): number {
+  if (value === undefined || !Number.isFinite(value) || value <= 0) return 0
+  return Math.trunc(value)
+}
+
 function streamChatWithRunner(input: {
   runner: ChatEngineRunner
   runnerInput: Parameters<ChatEngineRunner['run']>[0]
@@ -446,11 +455,20 @@ interface StreamAnalyticsPersistence {
   specialistId: string
   specialistRoot: string
   question: string
+  origin: ChatQuestionOrigin
+  answerComponents: boolean
   conversationContext: ChatConversationContextMessage[]
   userTimezone?: string
   visitorId?: string
   userId?: string
   now?: Date
+}
+
+interface ComponentAnalyticsFields {
+  shownClarification: boolean | null
+  shownDeadlines: boolean | null
+  receivedComponents: number | null
+  invalidComponents: number | null
 }
 
 async function* streamRunnerEventResult(input: {
@@ -471,6 +489,7 @@ async function* streamRunnerEventResult(input: {
   let readDocuments: string[] | undefined
   let totalTokens: number | undefined
   let title: string | undefined
+  let invalidComponentsCount = 0
 
   try {
     for await (const event of withHeartbeat(input.events)) {
@@ -511,6 +530,9 @@ async function* streamRunnerEventResult(input: {
       analyticsOutcome = event.outcome ?? (event.grounded ? 'answered' : undefined)
       consultedDocuments = event.consultedDocuments
       readDocuments = event.readDocuments ?? event.consultedDocuments
+      if (input.answerComponents) {
+        invalidComponentsCount = normalizeNonNegativeCount(event.invalidComponents)
+      }
       break
     }
 
@@ -522,11 +544,18 @@ async function* streamRunnerEventResult(input: {
       citations = []
     }
 
+    const validReceivedComponents = receivedComponents.reduce(
+      (count, candidate) => count + (normalizeAnswerComponent(candidate) ? 1 : 0),
+      0
+    )
+
     yield* completeStreamResult({
       answer,
       grounded,
       citations: grounded ? citations : [],
       components: selectAnswerComponents(receivedComponents, { grounded, cited: citations.length > 0 }),
+      receivedComponentsCount: validReceivedComponents,
+      invalidComponentsCount,
       ...(totalTokens ? { totalTokens } : {}),
       history: input.history,
       chatSession: input.chatSession,
@@ -633,6 +662,8 @@ async function* completeStreamResult(input: {
   grounded: boolean
   citations: ChatCitation[]
   components?: ChatAnswerComponent[]
+  receivedComponentsCount?: number
+  invalidComponentsCount?: number
   totalTokens?: number
   history?: StreamHistoryPersistence
   chatSession?: ChatSessionTurn
@@ -698,6 +729,21 @@ async function* completeStreamResult(input: {
   }
 
   if (input.analytics && input.analyticsOutcome) {
+    const selected = input.components ?? []
+    const componentAnalytics: ComponentAnalyticsFields = input.analytics.answerComponents
+      ? {
+          shownClarification: selected.some((component) => component.kind === 'clarification'),
+          shownDeadlines: selected.some((component) => component.kind === 'deadlines'),
+          receivedComponents: input.receivedComponentsCount ?? 0,
+          invalidComponents: input.invalidComponentsCount ?? 0
+        }
+      : {
+          shownClarification: null,
+          shownDeadlines: null,
+          receivedComponents: null,
+          invalidComponents: null
+        }
+
     scheduleQuestionAnalytics(
       input.analytics,
       input.analyticsOutcome,
@@ -705,6 +751,7 @@ async function* completeStreamResult(input: {
       input.citations,
       input.consultedDocuments,
       input.readDocuments,
+      componentAnalytics,
       persisted
     )
   }
@@ -759,6 +806,7 @@ function scheduleQuestionAnalytics(
   citations: ChatCitation[],
   consultedDocuments: string[] | undefined,
   readDocuments: string[] | undefined,
+  componentAnalytics: ComponentAnalyticsFields,
   persisted?: { conversationId: string; userMessageId: string }
 ): void {
   setImmediate(async () => {
@@ -767,6 +815,11 @@ function scheduleQuestionAnalytics(
         specialistId: analytics.specialistId,
         outcome,
         question: analytics.question,
+        origin: analytics.origin,
+        shownClarification: componentAnalytics.shownClarification,
+        shownDeadlines: componentAnalytics.shownDeadlines,
+        receivedComponents: componentAnalytics.receivedComponents,
+        invalidComponents: componentAnalytics.invalidComponents,
         userTimezone: analytics.userTimezone,
         visitorId: analytics.visitorId,
         userId: analytics.userId,
