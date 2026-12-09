@@ -719,7 +719,7 @@ function canAskClarification(message: ChatMessage): boolean {
 function askClarification(message: ChatMessage, option: string): void {
   if (!canAskClarification(message)) return
   quotaError.value = ''
-  void startQuestion(option)
+  void startQuestion(option, { origin: 'clarification' })
 }
 
 function submitQuestion(): void {
@@ -763,6 +763,7 @@ async function startQuestion(
     previousMessages?: ChatMessage[]
     regenerationUserMessage?: ChatMessage
     replacedAssistantId?: string
+    origin?: 'clarification'
   } = {}
 ): Promise<void> {
   const specialistId = selectedSpecialistId.value
@@ -824,7 +825,8 @@ async function startQuestion(
         clientTimezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
         ...(activeConversationId.value ? { conversationId: activeConversationId.value } : {}),
         ...(options.replaceFromMessageId ? { replaceFromMessageId: options.replaceFromMessageId } : {}),
-        ...(options.regenerateLast ? { regenerateLast: true } : {})
+        ...(options.regenerateLast ? { regenerateLast: true } : {}),
+        ...(options.origin === 'clarification' ? { origin: 'clarification' } : {})
       })
     })
 
