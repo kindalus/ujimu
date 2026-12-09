@@ -254,7 +254,7 @@ function buildComponentMeasureRows(window: ComponentMeasuresWindow): Array<{ lab
     { label: 'Becos sem saída resolvidos depois de clarificar', value: formatMeasureRate(window.deadEndsResolved, window.insufficientWithClarification) },
     { label: 'Cliques que acabaram sem contexto', value: formatMeasureRate(window.clarificationDeadEnds, window.pairedClicks) },
     { label: 'Respostas com prazos', value: formatMeasureRate(window.answersWithDeadlines, window.answeredMeasured) },
-    { label: 'Aberturas de excertos (primeira por página)', value: window.excerptOpens.toLocaleString('pt-PT') },
+    { label: 'Aberturas de excertos (por referência citada)', value: window.excerptOpens.toLocaleString('pt-PT') },
     { label: 'Excertos indisponíveis', value: formatExcerptFailures(window.excerptFailures) },
     { label: 'Componentes válidos · meta 95%', value: formatMeasureRate(window.receivedComponents, window.receivedComponents + window.invalidComponents) },
     { label: 'Sem registo', value: window.unrecorded.toLocaleString('pt-PT') },
