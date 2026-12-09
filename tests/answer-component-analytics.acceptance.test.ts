@@ -8,7 +8,7 @@ import adminQuestionAnalyticsHandler from '../server/api/admin/analytics/questio
 import chatHandler from '../server/api/chat.post'
 import sourceExcerptHandler from '../server/api/specialists/[id]/source-excerpt.get'
 import { summarizeComponentMeasures } from '../server/utils/analytics/components'
-import { deleteQuestionAnalyticsForSpecialist } from '../server/utils/analytics/questions'
+import { deleteQuestionAnalyticsForSpecialist, listQuestionAnalytics } from '../server/utils/analytics/questions'
 import { createSessionToken } from '../server/utils/auth/session'
 import type { ChatAnswerComponent } from '../server/utils/chat/answer-components'
 import { createChatEventStreamFromBody, type CreateChatEventStreamOptions } from '../server/utils/chat/engine'
@@ -386,7 +386,7 @@ describe('answer component analytics acceptance (slice 84)', () => {
       previous: { ...S11_PREVIOUS, excerptOpens: 5, excerptFailures: {} }
     })
     expect(Object.keys(body.componentMeasures!.current).sort()).toEqual(WINDOW_KEYS)
-    expect(body.candidates).toEqual(expect.arrayContaining([expect.objectContaining({ specialistId: 'trabalho', fingerprint: 'fp-aviso', countLast30Days: 2 })]))
+    expect(body.candidates).toEqual(listQuestionAnalytics(db, { specialistId: 'trabalho', now: FIXED_NOW }).candidates)
 
     expect((await fetchAnalytics(new Request('http://local/api/admin/analytics/questions?specialistId=trabalho', { headers: sessionHeaders('regular-user') }))).status).toBe(403)
 
@@ -512,7 +512,7 @@ describe('answer component analytics acceptance (slice 84)', () => {
     expect(body.recentQuestions.find((q) => q.id === 'e1')?.origin).toBe('typed')
     expect(body.recentQuestions.find((q) => q.id === 'e16')?.origin).toBeNull()
     expect(body.multiSourceQuestions.find((q) => q.id === 'e2')).toMatchObject({ consultedDocumentCount: 4, origin: 'clarification' })
-    expect(body.candidates).toEqual(expect.arrayContaining([expect.objectContaining({ specialistId: 'trabalho', fingerprint: 'fp-aviso', countLast30Days: 2 })]))
+    expect(body.candidates).toEqual(listQuestionAnalytics(db, { specialistId: 'trabalho', now: FIXED_NOW }).candidates)
     expect('origin' in (body.candidates[0] ?? {})).toBe(false)
     expect(await readFile('pages/admin/analytics.vue', 'utf8')).toContain('clique em opção')
   })

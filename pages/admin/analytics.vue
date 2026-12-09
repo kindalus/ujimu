@@ -228,12 +228,22 @@ function formatWindowRange(window: ComponentMeasuresWindow): string {
   return `de ${window.since.slice(0, 10)} a ${window.until.slice(0, 10)}`
 }
 
+const EXCERPT_FAILURE_LABELS: Record<string, string> = {
+  unsupported_ref: 'referência não suportada',
+  not_found: 'artigo não encontrado',
+  ambiguous: 'ambígua',
+  structure_unknown: 'estrutura desconhecida',
+  source_unavailable: 'fonte indisponível'
+}
+
 function formatExcerptFailures(failures: Record<string, number>): string {
   const entries = Object.entries(failures)
     .filter(([, count]) => count > 0)
     .sort(([left], [right]) => left.localeCompare(right))
   if (entries.length === 0) return '0'
-  return entries.map(([reason, count]) => `${reason}: ${count.toLocaleString('pt-PT')}`).join(' · ')
+  return entries
+    .map(([reason, count]) => `${EXCERPT_FAILURE_LABELS[reason] ?? reason}: ${count.toLocaleString('pt-PT')}`)
+    .join(' · ')
 }
 
 function buildComponentMeasureRows(window: ComponentMeasuresWindow): Array<{ label: string; value: string }> {
@@ -315,7 +325,7 @@ function buildComponentMeasureRows(window: ComponentMeasuresWindow): Array<{ lab
       <p v-if="analyticsPending" class="adm-card adm-sub">A carregar analytics...</p>
       <p v-else-if="analyticsError" class="adm-src-error" role="alert">{{ analyticsError }}</p>
 
-      <section class="adm-card" aria-labelledby="component-measures-title">
+      <section v-if="componentMeasuresLoaded" class="adm-card" aria-labelledby="component-measures-title">
         <h2 id="component-measures-title" class="adm-card-title">Componentes nas respostas</h2>
         <p v-if="componentMeasuresLoaded && !componentMeasures" class="adm-sub">Medidas indisponíveis</p>
         <template v-else-if="componentMeasures">

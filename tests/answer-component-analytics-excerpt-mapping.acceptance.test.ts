@@ -212,4 +212,18 @@ describe('Slice 84 · S9a source excerpt counter mapping', () => {
     expect(errorSpy).toHaveBeenCalledTimes(1)
     expect(errorSpy).toHaveBeenCalledWith('[ujimu] source excerpt counter failed', { code: 'SOURCE_EXCERPT_COUNTER_WRITE_FAILED' })
   })
+
+  it('does not count thrown readSourceExcerpt errors and preserves SOURCE_EXCERPT_READ_FAILED (N2)', async () => {
+    const harness = await newHarness()
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => undefined)
+    readSourceExcerptMock.mockRejectedValueOnce(new Error('unexpected io failure'))
+
+    await expectUniform404(await harness.fetchExcerpt(), harness.errors)
+    expect(errorSpy).toHaveBeenCalledTimes(1)
+    expect(errorSpy).toHaveBeenCalledWith('[ujimu] source excerpt unavailable', { code: 'SOURCE_EXCERPT_READ_FAILED' })
+    await withDatabase(harness.dataDir, (database) => {
+      expect(database.prepare('SELECT * FROM source_excerpt_daily_opens').all()).toEqual([])
+      expect(database.prepare('SELECT * FROM source_excerpt_daily_failures').all()).toEqual([])
+    })
+  })
 })

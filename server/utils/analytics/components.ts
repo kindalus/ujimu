@@ -168,6 +168,7 @@ export function summarizeComponentMeasures(
   const currentSince = new Date(now.getTime() - THIRTY_DAYS_MS).toISOString()
   const previousUntil = currentSince
   const previousSince = new Date(now.getTime() - 2 * THIRTY_DAYS_MS).toISOString()
+  const scanSince = new Date(now.getTime() - 2 * THIRTY_DAYS_MS - THIRTY_MINUTES_MS).toISOString()
 
   const current = createEmptyWindow(currentSince, currentUntil)
   const previous = createEmptyWindow(previousSince, previousUntil)
@@ -177,10 +178,10 @@ export function summarizeComponentMeasures(
       `SELECT outcome, occurred_at, visitor_id, user_id, conversation_id,
          origin, shown_clarification, shown_deadlines, received_components, invalid_components
        FROM question_analytics_events
-       WHERE specialist_id = ?
+       WHERE specialist_id = ? AND occurred_at >= ?
        ORDER BY occurred_at ASC, rowid ASC`
     )
-    .all(input.specialistId) as unknown as QuestionMeasureRow[]
+    .all(input.specialistId, scanSince) as unknown as QuestionMeasureRow[]
 
   const adminCache = new Map<string, boolean>()
   const eligibleRows = allRows.filter((row) => {
