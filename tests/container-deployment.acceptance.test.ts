@@ -1,4 +1,4 @@
-import { chmod, mkdir, mkdtemp, readFile, writeFile } from 'node:fs/promises'
+import { access, chmod, mkdir, mkdtemp, readFile, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { spawn } from 'node:child_process'
@@ -42,6 +42,10 @@ describe('Podman container deployment acceptance', () => {
 
     expect(nuxtConfig).toContain('traceInclude')
     expect(nuxtConfig).toContain('@earendil-works/pi-ai/dist/auth/oauth/openai-codex.js')
+
+    const tracedPath = nuxtConfig.match(/resolve\('([^']*openai-codex\.js)'\)/)?.[1]
+    expect(tracedPath).toBeDefined()
+    await expect(access(tracedPath!)).resolves.toBeUndefined()
   })
 
   it('keeps local build artefacts, env files, and real Pi credentials out of the image build context', async () => {
